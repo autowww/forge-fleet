@@ -1,0 +1,27 @@
+services:
+  finbert:
+    image: python:3.12-slim
+    container_name: forge-finbert
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:9096:8080"
+    environment:
+      CUDA_VISIBLE_DEVICES: ""
+      PIP_ROOT_USER_ACTION: ignore
+    volumes:
+      - ./server.py:/srv/server.py:ro
+      - finbert_hf:/root/.cache/huggingface
+      - finbert_py:/opt/py
+    command:
+      - bash
+      - -c
+      - |
+        export PYTHONPATH=/opt/py
+        if ! python -c 'import torch, transformers' >/dev/null 2>&1; then
+          pip install --target /opt/py --no-cache-dir torch --index-url https://download.pytorch.org/whl/cpu
+          pip install --target /opt/py --no-cache-dir transformers
+        fi
+        exec python /srv/server.py
+volumes:
+  finbert_hf:
+  finbert_py:

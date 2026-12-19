@@ -78,6 +78,13 @@ class CompletionJobs:
         public = {key: value for key, value in record.items() if key != "created"}
         return public
 
+    def consume(self, job_id: str) -> dict[str, Any] | None:
+        """Return a finished job and delete its file so the prompt is not left on disk."""
+        record = self.read(job_id)
+        if record and str(record.get("status") or "") in {"done", "error"}:
+            self._path(job_id).unlink(missing_ok=True)
+        return record
+
     def _run(self, job_id: str, bearer: str, body: bytes) -> None:
         request = urllib.request.Request(
             f"{self.upstream}/api/chat/completions",

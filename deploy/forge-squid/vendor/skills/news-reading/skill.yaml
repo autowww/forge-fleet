@@ -1,0 +1,11 @@
+skill_id: forge-2b.news-reading
+version: "0.1.0"
+output_contract: forge-market-news.AtomicItem.v1
+decision_schema: decision.schema.json
+system_prompt: prompt.system.md
+taxonomy: taxonomy.yaml
+legacy_reduce: false
+llm: true
+reduce:
+  category_cap: 8
+  evidence: substring

@@ -1,0 +1,4 @@
+labels: [positive, negative, neutral]
+writes: [positive, negative, neutral]
+does_not_write: [facts, claims, executive, nn_tokens]
+note: Side probabilities for the same sentences. This skill does not call a chat model.

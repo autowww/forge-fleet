@@ -1,0 +1,15 @@
+layers: [fact, claim, sentiment, narrative, inference]
+catalysts:
+  - earnings_guidance
+  - product_architecture
+  - supply_chain_capacity
+  - customer_capex
+  - export_control_tariff
+  - partnership_ecosystem
+  - mna_financing
+  - legal_antitrust
+  - macro_rates
+  - competitor_threat
+  - analyst_action
+  - retail_flow
+nn_tokens: [earnings, guidance, margin, supply, export, capex, demand, competitor, legal, macro, partnership, product]

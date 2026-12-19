@@ -22,6 +22,9 @@ class SkillBundle:
     legacy_reduce: bool
     taxonomy: dict[str, Any]
     reduce: dict[str, Any]
+    llm: bool = True
+    depends_on: str = ""
+    classifier: str = ""
 
 
 def default_skill_dir() -> Path:
@@ -49,14 +52,19 @@ def load_skill_bundle(skill_dir: Path | None = None) -> SkillBundle:
     if not isinstance(raw, dict):
         raise ValueError(f"skill manifest must be a mapping: {manifest_path}")
 
-    schema_path = skill_dir / str(raw.get("decision_schema") or "decision.schema.json")
-    prompt_path = skill_dir / str(raw.get("system_prompt") or "prompt.system.md")
-    schema_obj = json.loads(schema_path.read_text(encoding="utf-8"))
-    system_prompt = prompt_path.read_text(encoding="utf-8").strip()
-    if system_prompt.endswith("\n"):
-        system_prompt = system_prompt.rstrip("\n")
-
-    cats = _categories_from_schema(schema_obj)
+    llm = raw.get("llm", True)
+    if llm is False:
+        schema_obj = {"type": "object"}
+        system_prompt = ""
+        cats = tuple()
+    else:
+        schema_path = skill_dir / str(raw.get("decision_schema") or "decision.schema.json")
+        prompt_path = skill_dir / str(raw.get("system_prompt") or "prompt.system.md")
+        schema_obj = json.loads(schema_path.read_text(encoding="utf-8"))
+        system_prompt = prompt_path.read_text(encoding="utf-8").strip()
+        if system_prompt.endswith("\n"):
+            system_prompt = system_prompt.rstrip("\n")
+        cats = _categories_from_schema(schema_obj)
     legacy = raw.get("legacy_reduce")
     if legacy is None:
         legacy = False
@@ -78,14 +86,17 @@ def load_skill_bundle(skill_dir: Path | None = None) -> SkillBundle:
         legacy_reduce=bool(legacy),
         taxonomy=taxonomy,
         reduce=dict(reduce_cfg),
+        llm=bool(llm),
+        depends_on=str(raw.get("depends_on") or ""),
+        classifier=str(raw.get("classifier") or ""),
     )
 
 
 def _categories_from_schema(schema_obj: dict[str, Any]) -> tuple[str, ...]:
     try:
         enum = schema_obj["properties"]["statements"]["items"]["properties"]["category"]["enum"]
-    except (KeyError, TypeError) as ex:
-        raise ValueError("decision schema missing statements[].category.enum") from ex
+    except (KeyError, TypeError):
+        return tuple()
     if not enum:
         raise ValueError("category enum is empty")
     return tuple(str(x) for x in enum)

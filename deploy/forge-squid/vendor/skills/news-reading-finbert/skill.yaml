@@ -1,0 +1,11 @@
+skill_id: forge-2b.news-reading-finbert
+version: "0.1.0"
+output_contract: forge-market-news.FinbertProbs.v1
+taxonomy: taxonomy.yaml
+depends_on: forge-2b.news-reading
+llm: false
+classifier: ProsusAI/finbert
+legacy_reduce: false
+reduce:
+  route: classifier
+  labels: [positive, negative, neutral]

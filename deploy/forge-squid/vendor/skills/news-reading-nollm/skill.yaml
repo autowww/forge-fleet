@@ -1,0 +1,10 @@
+skill_id: forge-2b.news-reading-nollm
+version: "0.1.0"
+output_contract: forge-market-news.HotRecord.v1
+taxonomy: taxonomy.yaml
+depends_on: forge-2b.news-reading
+llm: false
+legacy_reduce: false
+reduce:
+  evidence: substring
+  route: zero_model

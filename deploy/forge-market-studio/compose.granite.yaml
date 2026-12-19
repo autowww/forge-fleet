@@ -8,6 +8,9 @@ volumes:
   appdata:
     name: ${FORGE_MARKET_APPDATA_VOLUME:-forge_market_studio_data}
     external: true
+  forge_market_news_cold:
+    name: forge_market_news_cold
+    external: true
 
 services:
   postgres:
@@ -53,3 +56,6 @@ services:
       IBKR_FLEX_TRADES_QUERY_ID: ${IBKR_FLEX_TRADES_QUERY_ID:-}
       IBKR_FLEX_POSITIONS_QUERY_ID: ${IBKR_FLEX_POSITIONS_QUERY_ID:-}
       IBKR_FLEX_CASH_QUERY_ID: ${IBKR_FLEX_CASH_QUERY_ID:-}
+      FORGE_MARKET_NEWS_COLD_DIR: /var/lib/forge-market-news/cold
+    volumes:
+      - forge_market_news_cold:/var/lib/forge-market-news/cold:ro

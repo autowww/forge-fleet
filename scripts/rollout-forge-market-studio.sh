@@ -338,6 +338,8 @@ EOF
     # shellcheck disable=SC1090
     set -a && source "$GRANITE_MARKET_ENV" && set +a
   fi
+  _fleet_url_from_host="${FORGE_FLEET_BASE_URL:-}"
+  _fleet_token_from_host="${FORGE_FLEET_BEARER_TOKEN:-}"
   _root_override="${FORGE_MARKET_ROOT:-}"
   _dockerfile_override="${FORGE_MARKET_DOCKERFILE:-}"
   # shellcheck disable=SC1091
@@ -426,6 +428,22 @@ EOF
       export FORGE_MARKET_PERIOD_COMPLETION_V3=1
     fi
     _persist_granite_llm_loopback
+    if [[ -z "${FORGE_FLEET_BEARER_TOKEN:-}" && -n "${_fleet_token_from_host:-}" ]]; then
+      export FORGE_FLEET_BEARER_TOKEN="${_fleet_token_from_host}"
+    fi
+    if [[ -z "${FORGE_FLEET_BASE_URL:-}" && -n "${_fleet_url_from_host:-}" ]]; then
+      export FORGE_FLEET_BASE_URL="${_fleet_url_from_host}"
+    fi
+    _fleet_url="${FORGE_FLEET_BASE_URL:-http://host.docker.internal:18766}"
+    _fleet_url="${_fleet_url//127.0.0.1/host.docker.internal}"
+    _fleet_url="${_fleet_url//localhost/host.docker.internal}"
+    _persist_compose_env_key FORGE_FLEET_BASE_URL "${_fleet_url}"
+    if [[ -n "${FORGE_FLEET_BEARER_TOKEN:-}" ]]; then
+      _persist_compose_env_key FORGE_FLEET_BEARER_TOKEN "${FORGE_FLEET_BEARER_TOKEN}"
+      log "market studio fleet auth persisted (bearer present, value not logged)"
+    else
+      log "WARN: FORGE_FLEET_BEARER_TOKEN unset; news extraction cannot queue from the studio container"
+    fi
   fi
 }
 

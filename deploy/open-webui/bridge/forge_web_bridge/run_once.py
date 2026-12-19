@@ -43,6 +43,7 @@ def _fail(status: int, detail: str, *, retry_after: int | None = None) -> None:
 
 
 def _finish_provider(result: Any) -> None:
+    from forge_lcdl.playwright.errors import PlaywrightError
     from forge_lcdl.result import Err
     from forge_lcdl.playwright.connectors.usage_limit import parse_limit_error
 
@@ -95,6 +96,7 @@ def run(payload: dict[str, Any]) -> int:
     except ImportError:
         _fail(503, "playwright not installed on the bridge host")
 
+    from forge_lcdl.playwright.errors import PlaywrightError
     from forge_lcdl.result import Err
 
     try:
@@ -143,12 +145,15 @@ def run(payload: dict[str, Any]) -> int:
                     if isinstance(picked, Err):
                         _fail(503, picked.error.message)
                 _log("chatgpt send")
-                result = send_chatgpt_prompt(sess.page, prompt, min_response_chars=1, timeout_sec=600)
-                _log("chatgpt sent")
-                if not payload.get("continue_thread") and not isinstance(result, Err):
-                    from forge_lcdl.playwright.connectors.chatgpt import delete_chatgpt_thread
+                result = Err(PlaywrightError(kind="timeout", message="chatgpt send did not return", operation="send_chatgpt_prompt"))
+                try:
+                    result = send_chatgpt_prompt(sess.page, prompt, min_response_chars=1, timeout_sec=600)
+                    _log("chatgpt sent")
+                finally:
+                    if not payload.get("continue_thread"):
+                        from forge_lcdl.playwright.connectors.chatgpt import delete_chatgpt_thread
 
-                    _log("chatgpt delete " + delete_chatgpt_thread(sess.page))
+                        _log("chatgpt delete " + delete_chatgpt_thread(sess.page))
                 _finish_provider(result)
 
             if provider == "gemini":
@@ -168,13 +173,20 @@ def run(payload: dict[str, Any]) -> int:
                     )
                     if isinstance(picked, Err):
                         _fail(503, picked.error.message)
-                result = send_gemini_prompt(
-                    sess.page,
-                    prompt,
-                    min_response_chars=1,
-                    timeout_sec=600,
-                    new_chat=not bool(payload.get("continue_thread")),
-                )
+                result = Err(PlaywrightError(kind="timeout", message="gemini send did not return", operation="send_gemini_prompt"))
+                try:
+                    result = send_gemini_prompt(
+                        sess.page,
+                        prompt,
+                        min_response_chars=1,
+                        timeout_sec=600,
+                        new_chat=not bool(payload.get("continue_thread")),
+                    )
+                finally:
+                    if not payload.get("continue_thread"):
+                        from forge_lcdl.playwright.connectors.gemini import dispose_gemini_chat
+
+                        _log("gemini delete " + dispose_gemini_chat(sess.page))
                 _finish_provider(result)
     except SystemExit:
         raise

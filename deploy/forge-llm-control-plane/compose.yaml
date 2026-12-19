@@ -21,6 +21,8 @@ services:
       # 11436 -> 11434 forwarder (the same path Open WebUI uses). Override with OLLAMA_HOST_URL.
       OLLAMA_INTERNAL_URL: ${OLLAMA_HOST_URL:-http://host.docker.internal:11436}
       FORGE_LLM_RUNNER_CONFIG: /config/runner.yaml
+      FORGE_LLM_OPENWEBUI_BASE_URL: ${FORGE_LLM_OPENWEBUI_BASE_URL:-https://webui.forgedc.net}
+      FORGE_LLM_OPENWEBUI_API_KEY: ${FORGE_LLM_OPENWEBUI_API_KEY:-}
       GATEWAY_AUTH_REQUIRED: ${GATEWAY_AUTH_REQUIRED:-true}
       FORGE_API_TOKEN: ${FORGE_API_TOKEN:-}
       LLM_API_KEY: ${FORGE_API_TOKEN:-}

@@ -1,0 +1,17 @@
+{
+  "type": "object",
+  "properties": {
+    "items": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "layer": {"type": "string", "enum": ["fact", "claim", "sentiment", "narrative", "inference"]},
+          "evidence": {"type": "string"}
+        },
+        "required": ["layer"]
+      }
+    }
+  },
+  "required": ["items"]
+}

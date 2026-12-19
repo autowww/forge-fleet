@@ -12,7 +12,7 @@ ENV DEBIAN_FRONTEND=noninteractive \
 
 RUN apt-get update \
  && apt-get install -y --no-install-recommends \
-      ca-certificates curl git python3 python3-venv bash jq xz-utils \
+      ca-certificates curl git python3 python3-venv bash jq xz-utils passwd \
  && rm -rf /var/lib/apt/lists/*
 
 # Node for the Cursor CLI runtime and for repos whose verify step needs it.
@@ -20,7 +20,7 @@ RUN curl -fsSL "https://deb.nodesource.com/setup_${NODE_MAJOR}.x" | bash - \
  && apt-get install -y --no-install-recommends nodejs \
  && rm -rf /var/lib/apt/lists/*
 
-RUN useradd --create-home --uid 1000 --shell /bin/bash forge
+RUN /usr/sbin/useradd --create-home --uid 1000 --shell /bin/bash forge
 USER forge
 WORKDIR /home/forge
 

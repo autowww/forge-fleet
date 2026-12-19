@@ -320,7 +320,7 @@ class GateHandler(BaseHTTPRequestHandler):
         if self.command != "GET" or not job_id:
             self._json(404, {"error": "job not found"})
             return
-        record = _JOBS.read(job_id)
+        record = _JOBS.consume(job_id)
         if record is None:
             self._json(404, {"error": "job not found"})
             return

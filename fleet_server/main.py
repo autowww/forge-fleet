@@ -502,9 +502,15 @@ class FleetHandler(BaseHTTPRequestHandler):
             return True
         body = b""
         if method in {"POST", "PUT", "PATCH", "DELETE"}:
-            length = int(self.headers.get("Content-Length") or 0)
-            if 0 < length <= app_gateway._MAX_PROXY_BODY:
-                body = self.rfile.read(length)
+            # do_PUT caches the body it read for the request guard; reading rfile again blocks the connection forever.
+            cached = getattr(self, "_cached_request_body", None)
+            if cached is not None:
+                self._cached_request_body = None
+                body = cached if len(cached) <= app_gateway._MAX_PROXY_BODY else b""
+            else:
+                length = int(self.headers.get("Content-Length") or 0)
+                if 0 < length <= app_gateway._MAX_PROXY_BODY:
+                    body = self.rfile.read(length)
         lifecycle.proxy_enter()
         try:
             status, headers, payload = app_gateway.proxy(

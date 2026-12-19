@@ -88,6 +88,29 @@ def test_local_never_external(runner_with_pins, monkeypatch):
     assert route.lane == "local"
 
 
+def test_explicit_astra_uses_openwebui(runner_with_pins, monkeypatch):
+    async def _empty():
+        return []
+
+    monkeypatch.setattr("control_plane.route_select.resident_models", _empty)
+    task = TaskResolution("chat", "interactive", "default")
+    ctx = ForgeContext(
+        consumer="forge-market-news",
+        consumer_class="remote",
+        mode=None,
+        wait=None,
+        async_job=False,
+        webhook_url=None,
+        webhook_secret=None,
+        trace_id=None,
+    )
+    route = asyncio.run(
+        plan_route(task=task, body={"model": "chatgpt-6-astra-medium", "messages": []}, ctx=ctx)
+    )
+    assert route.lane == "external"
+    assert route.model == "chatgpt-6-astra-medium"
+
+
 def test_resident_kept_when_adequate(runner_with_pins, monkeypatch):
     async def _res():
         return ["ctx-unlim-qwen3-8b:latest"]

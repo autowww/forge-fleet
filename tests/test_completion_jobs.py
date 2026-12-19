@@ -5,6 +5,7 @@ from __future__ import annotations
 import io
 import json
 import sys
+import time
 import urllib.error
 from email.message import Message
 from pathlib import Path
@@ -66,3 +67,16 @@ def test_limit_is_a_finished_job(tmp_path: Path) -> None:
     assert record["status"] == "limited"
     assert record["retry_after"] == 120
     assert "secret-token" not in next(tmp_path.glob("*.json")).read_text(encoding="utf-8")
+
+
+def test_consume_deletes_a_finished_job(tmp_path: Path) -> None:
+    job_id = "abcdefghijklmnop"
+    (tmp_path / f"{job_id}.json").write_text(
+        json.dumps({"id": job_id, "status": "done", "content": "answer", "created": time.time()}),
+        encoding="utf-8",
+    )
+    jobs = CompletionJobs(tmp_path, "http://127.0.0.1:19808", spawn=False)
+    record = jobs.consume(job_id)
+    assert record is not None
+    assert record["content"] == "answer"
+    assert not (tmp_path / f"{job_id}.json").exists()

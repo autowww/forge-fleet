@@ -1,0 +1,17 @@
+[Unit]
+Description=Forge news site (news.forgedc.net)
+After=network-online.target
+
+[Service]
+Environment=NEWS_SITE_PORT=9796
+Environment=PYTHONPATH=/home/leo/Code/forge-market/src
+Environment=KITCHENSINK_ROOT=/home/leo/Code/forgesdlc-kitchensink
+Environment=NEWS_ECOSYSTEM_DIR=/home/leo/Code/forge-market/config/ecosystems
+EnvironmentFile=-/home/leo/news-site/news-site.env
+ExecStart=/home/leo/news-site/.venv/bin/python -m forge_market.news_site
+WorkingDirectory=/home/leo/Code/forge-market
+Restart=on-failure
+RestartSec=3
+
+[Install]
+WantedBy=default.target

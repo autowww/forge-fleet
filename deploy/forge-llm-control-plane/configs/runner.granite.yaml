@@ -1,4 +1,5 @@
-# Granite production runner — host Ollama on loopback; Open WebUI bypass unchanged.
+# Granite production runner — host Ollama on loopback.
+# ChatGPT and Gemini (Astra included) are proxied to Mercury Open WebUI.
 #
 # Catalog alignment (configs/catalog/forge_llm_README.md, T2000 4 GB):
 #   "use Qwen3.5-2B Q4 or specialized NLP candidates first; keep 5–10 clients queued,
@@ -20,7 +21,7 @@ starve_sec: 120
 max_active_requests: 2
 max_queue_depth: 10
 external:
-  openwebui_base_url: http://127.0.0.1:19808
+  openwebui_base_url: https://webui.forgedc.net
   chatgpt_model: granite-chatgpt-primary
   gemini_model: granite-gemini-primary
   max_concurrent: 4

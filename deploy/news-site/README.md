@@ -1,0 +1,25 @@
+# news.forgedc.net
+
+Mercury serves this site from its own copy of the news database and a slim extract of company identity, filings, fiscal facts, and daily bars. The browser does not call Granite. Pages are rendered on request. There is no file per ticker.
+
+Public name: `https://news.forgedc.net`. The Mercury tunnel sends that hostname to `http://127.0.0.1:9796`.
+
+## Routes
+
+- `/` portal of stored markets and ecosystem files
+- `/companies` paged ticker index
+- `/market/{code}` headlines and brief for one market
+- `/ecosystem/{id}` every map under `forge-market/config/ecosystems`
+- `/quote/{symbol}` identity, filings, daily chart, news, and the brief
+- `/article/{id}` title, score, and the outbound source link
+- `/search?q=` title search
+- `/developers` API offer
+- `/api/v1/...` the same facts as JSON, with `Authorization: Bearer`
+
+The API omits article bodies and filing prose. An ineligible tone mean is null.
+
+## Sync
+
+`sync-news-replica.sh` pulls only when `GRANITE_NEWS_LAN_URL` answers `/v1/health`, or when `NEWS_SYNC_WITHOUT_LAN=1` for an operator run that already has `ssh granite`. If the LAN is down, the last copy stays. The page process does not run this script.
+
+Set `NEWS_DATABASE_URL` and `NEWS_API_KEYS` on `forge-news-site.service`. Set `NEWS_ECOSYSTEM_DIR` to the ecosystem YAML directory and `KITCHENSINK_ROOT` to the Kitchen Sink checkout.

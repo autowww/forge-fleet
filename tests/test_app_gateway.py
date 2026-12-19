@@ -101,6 +101,15 @@ class _Upstream(BaseHTTPRequestHandler):
         self.end_headers()
         self.wfile.write(body)
 
+    def do_PUT(self) -> None:
+        received = self.rfile.read(int(self.headers.get("Content-Length") or 0))
+        body = json.dumps({"ok": True, "method": "PUT", "path": self.path, "received": received.decode()}).encode()
+        self.send_response(200)
+        self.send_header("Content-Type", "application/json")
+        self.send_header("Content-Length", str(len(body)))
+        self.end_headers()
+        self.wfile.write(body)
+
 
 def test_proxy_injects_app_bearer(tmp_path) -> None:
     from fleet_server.pooled_http import reset_http_pool
@@ -314,6 +323,18 @@ def test_http_gateway_put_and_proxy(tmp_path) -> None:
             proxied = json.loads(resp2.read().decode())
         assert proxied["auth"] == "Bearer app-secret"
         assert proxied["path"] == "/health"
+        put_body = json.dumps({"settings": {"market_bars": {"history_years": {"10m": 4}}}}).encode()
+        req3 = urllib.request.Request(
+            f"{base}/v1/app-gateways/example-app/api/broker/settings",
+            data=put_body,
+            headers={"Authorization": "Bearer fleet-token", "Content-Type": "application/json"},
+            method="PUT",
+        )
+        with urllib.request.urlopen(req3, timeout=5) as resp3:
+            echoed = json.loads(resp3.read().decode())
+        assert echoed["method"] == "PUT"
+        assert echoed["path"] == "/api/broker/settings"
+        assert echoed["received"] == put_body.decode()
     finally:
         httpd.shutdown()
         httpd.server_close()
