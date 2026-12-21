@@ -21,6 +21,9 @@ if [[ -f "$CFG_DIR/forge-fleet.env" ]]; then
 fi
 
 BASE="${FORGE_FLEET_BASE_URL:-${FLEET_BASE_URL:-http://127.0.0.1:${FLEET_LOCAL_PORT:-18766}}}"
+# The rollout sources the app container's .env, whose Fleet URL names host.docker.internal; this runs on the host.
+BASE="${BASE//host.docker.internal/127.0.0.1}"
+export FORGE_FLEET_BASE_URL="$BASE"
 TOK="${FORGE_FLEET_BEARER_TOKEN:-${FLEET_BEARER_TOKEN:-}}"
 COMPOSE_ROOT="${FORGE_MARKET_STUDIO_ROOT:-}"
 

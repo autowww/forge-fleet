@@ -21,8 +21,17 @@ if [[ -f "$CFG_DIR/forge-fleet.env" ]]; then
 fi
 
 BASE="${FORGE_FLEET_BASE_URL:-${FLEET_BASE_URL:-http://127.0.0.1:${FLEET_LOCAL_PORT:-18766}}}"
+# Runs on the host; a container-side Fleet URL from the app's .env does not resolve here.
+BASE="${BASE//host.docker.internal/127.0.0.1}"
 TOK="${FORGE_FLEET_BEARER_TOKEN:-${FLEET_BEARER_TOKEN:-}}"
-FM_ROOT="${FORGE_MARKET_STUDIO_ROOT:-$ROOT/../forge-market}"
+# During a rollout FORGE_MARKET_STUDIO_ROOT is the compose deploy dir; the source checkout is FORGE_MARKET_ROOT.
+FM_ROOT="$ROOT/../forge-market"
+for candidate in "${FORGE_MARKET_ROOT:-}" "${FORGE_MARKET_STUDIO_ROOT:-}"; do
+  if [[ -n "$candidate" && -d "$candidate/src/forge_market" ]]; then
+    FM_ROOT="$candidate"
+    break
+  fi
+done
 
 log() { printf 'register-market-studio-edge-cache: %s\n' "$*"; }
 die() { log "ERROR: $*"; exit 1; }
