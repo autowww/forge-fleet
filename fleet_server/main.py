@@ -1214,6 +1214,14 @@ class FleetHandler(BaseHTTPRequestHandler):
         if path == "/v1/admin/forge-market-studio-rollout-contract":
             self._send(200, forge_market_studio_rollout.rollout_contract_payload())
             return
+        if path == "/v1/admin/forge-market-env":
+            if not self._auth_ok():
+                self._send_unauthorized()
+                return
+            from fleet_server import forge_market_env
+
+            self._send(200, forge_market_env.status())
+            return
         if path == "/v1/admin/forge-market-pattern-rollups-backfill-log":
             self._send(200, forge_market_pattern_rollups_backfill.read_backfill_log())
             return
@@ -2682,6 +2690,15 @@ class FleetHandler(BaseHTTPRequestHandler):
                 self._send(400, {"ok": False, "error": "build_script_missing", "detail": str(ex)[:400]})
                 return
             self._send(200, out)
+            return
+        if path == "/v1/admin/forge-market-env":
+            if not self._auth_ok():
+                self._send_unauthorized()
+                return
+            from fleet_server import forge_market_env
+
+            code, out = forge_market_env.update(body if isinstance(body, dict) else {})
+            self._send(code, out)
             return
         if path == "/v1/admin/forge-market-studio-rollout":
             sync = str(body.get("sync") or "").strip().lower() in ("1", "true", "yes")
