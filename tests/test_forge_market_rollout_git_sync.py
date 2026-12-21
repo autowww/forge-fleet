@@ -202,6 +202,71 @@ def test_stale_tree_guard_covers_the_fallback_path_too() -> None:
     assert body.count("_sync_git_tree_or_die") >= 4
 
 
+def _vendored_array_line(body: str) -> str:
+    return next(line for line in body.splitlines() if line.startswith("FORGE_MARKET_GIT_VENDORED="))
+
+
+def test_overlay_delivers_git_vendored_libraries(tmp_path: Path) -> None:
+    """Regression: the overlay excludes vendor/, so forge-market-ecosystem never reached
+    Granite and market-app died with ModuleNotFoundError: forge_market_ecosystem."""
+    src = tmp_path / "src"
+    dst = tmp_path / "dst"
+    pkg = src / "vendor" / "forge-market-ecosystem" / "src" / "forge_market_ecosystem"
+    pkg.mkdir(parents=True)
+    (pkg / "__init__.py").write_text("", encoding="utf-8")
+    (src / "app.py").write_text("x = 1\n", encoding="utf-8")
+    staged_lcdl = dst / "vendor" / "forge-lcdl" / "src" / "forge_lcdl"
+    staged_lcdl.mkdir(parents=True)
+    (staged_lcdl / "__init__.py").write_text("", encoding="utf-8")
+
+    body = SCRIPT.read_text(encoding="utf-8")
+    harness = "\n".join(
+        [
+            "set -euo pipefail",
+            'log() { printf "%s\\n" "$*"; }',
+            _vendored_array_line(body),
+            _extract_function(body, "_rsync_forge_market_tree"),
+            _extract_function(body, "_sync_git_vendored_libraries"),
+            f'_rsync_forge_market_tree "{src}" "{dst}"',
+            f'_sync_git_vendored_libraries "{src}" "{dst}"',
+        ]
+    )
+    proc = subprocess.run(["bash", "-c", harness], capture_output=True, text=True)
+    assert proc.returncode == 0, proc.stderr
+    assert (dst / "app.py").is_file()
+    assert (dst / "vendor" / "forge-market-ecosystem" / "src" / "forge_market_ecosystem" / "__init__.py").is_file()
+    assert (staged_lcdl / "__init__.py").is_file(), "staged forge-lcdl must survive the overlay"
+
+
+def test_source_only_deploy_copies_git_vendored_libraries() -> None:
+    body = SCRIPT.read_text(encoding="utf-8")
+    assert "forge-market-ecosystem" in _vendored_array_line(body)
+    assert 'docker cp "${FORGE_MARKET_ROOT}/vendor/${lib}" "${container}:/app/vendor/"' in body
+
+
+def test_dockerfile_change_forces_image_rebuild(tmp_path: Path) -> None:
+    """A Dockerfile ENV change (PYTHONPATH) must not be skipped as a source-only deploy."""
+    root = tmp_path / "fm"
+    (root / "studio-server").mkdir(parents=True)
+    (root / "studio-server" / "requirements.txt").write_text("requests\n", encoding="utf-8")
+    (root / "Dockerfile").write_text("ENV PYTHONPATH=/app/src\n", encoding="utf-8")
+    fn = _extract_function(SCRIPT.read_text(encoding="utf-8"), "_requirements_fingerprint")
+
+    def fingerprint() -> str:
+        proc = subprocess.run(
+            ["bash", "-c", f"{fn}\n_requirements_fingerprint"],
+            capture_output=True,
+            text=True,
+            env={"PATH": "/usr/bin:/bin:/usr/local/bin", "FORGE_MARKET_ROOT": str(root)},
+        )
+        assert proc.returncode == 0, proc.stderr
+        return proc.stdout.strip()
+
+    before = fingerprint()
+    (root / "Dockerfile").write_text("ENV PYTHONPATH=/app/src:/app/vendor/x/src\n", encoding="utf-8")
+    assert fingerprint() != before
+
+
 def test_rollout_refuses_stale_tree_by_default() -> None:
     body = SCRIPT.read_text(encoding="utf-8")
     assert "refusing to build a stale tree" in body

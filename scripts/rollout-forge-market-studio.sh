@@ -658,10 +658,29 @@ sync_forge_market_checkout() {
     log "overlay ${FORGE_MARKET_ROOT} from git source ${sync_src}"
     mkdir -p "${FORGE_MARKET_ROOT}"
     _rsync_forge_market_tree "$sync_src" "${FORGE_MARKET_ROOT}"
+    _sync_git_vendored_libraries "$sync_src" "${FORGE_MARKET_ROOT}"
     return 0
   fi
 
   log "forge-market root is not a git checkout — using tree as-is"
+}
+
+# Libraries forge-market commits under vendor/ (unlike forge-lcdl, which is staged
+# from a sibling checkout). The tree overlay excludes vendor/, so copy these explicitly.
+FORGE_MARKET_GIT_VENDORED=(forge-market-ecosystem)
+
+_sync_git_vendored_libraries() {
+  local src="$1"
+  local dst="$2"
+  local lib
+  for lib in "${FORGE_MARKET_GIT_VENDORED[@]}"; do
+    if [[ -d "${src}/vendor/${lib}" ]]; then
+      log "syncing vendored ${lib} from ${src}"
+      mkdir -p "${dst}/vendor/${lib}"
+      rsync -a --delete --exclude '__pycache__/' --exclude '*.pyc' \
+        "${src}/vendor/${lib}/" "${dst}/vendor/${lib}/"
+    fi
+  done
 }
 
 ensure_vendor_lcdl() {
@@ -813,12 +832,18 @@ _schema_migrate_enabled() {
   esac
 }
 
+# The Dockerfile is part of the fingerprint: an ENV change there (PYTHONPATH for a
+# vendored library) never reaches a source-only deploy, which keeps the old image.
 _requirements_fingerprint() {
   local reqs="${FORGE_MARKET_ROOT}/studio-server/requirements.txt"
   if [[ ! -f "$reqs" ]]; then
     return 0
   fi
-  md5sum "$reqs" | awk '{print $1}'
+  local -a inputs=("$reqs")
+  if [[ -f "${FORGE_MARKET_ROOT}/Dockerfile" ]]; then
+    inputs+=("${FORGE_MARKET_ROOT}/Dockerfile")
+  fi
+  cat "${inputs[@]}" | md5sum | awk '{print $1}'
 }
 
 check_needs_image_rebuild() {
@@ -1176,6 +1201,12 @@ source_deploy() {
   for extra in lmeta tools; do
     if [[ -d "${FORGE_MARKET_ROOT}/${extra}" ]]; then
       docker cp "${FORGE_MARKET_ROOT}/${extra}/." "${container}:/app/${extra}/"
+    fi
+  done
+  local lib
+  for lib in "${FORGE_MARKET_GIT_VENDORED[@]}"; do
+    if [[ -d "${FORGE_MARKET_ROOT}/vendor/${lib}" ]]; then
+      docker cp "${FORGE_MARKET_ROOT}/vendor/${lib}" "${container}:/app/vendor/"
     fi
   done
   if [[ -f "${FORGE_MARKET_ROOT}/studio-versions.toml" ]]; then
