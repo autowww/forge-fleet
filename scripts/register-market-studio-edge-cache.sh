@@ -39,6 +39,11 @@ die() { log "ERROR: $*"; exit 1; }
 [[ -n "$TOK" ]] || die "set FLEET_BEARER_TOKEN or FORGE_FLEET_BEARER_TOKEN"
 [[ -d "$FM_ROOT/src/forge_market" ]] || die "forge-market checkout not found at $FM_ROOT"
 
+if [[ ! -f "$FM_ROOT/src/forge_market/operator/fleet_edge_cache.py" ]]; then
+  log "skip: ${FM_ROOT} has no forge_market/operator/fleet_edge_cache.py; the gateway keeps its current edge-cache rules"
+  exit 0
+fi
+
 BODY="$(PYTHONPATH="${FM_ROOT}/src" python3 -c 'from forge_market.operator.fleet_edge_cache import registration_body; import json; print(json.dumps(registration_body()))')"
 
 log "PUT ${BASE}/v1/app-gateways/${SERVICE_ID}/edge-cache"

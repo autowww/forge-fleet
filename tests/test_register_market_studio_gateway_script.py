@@ -52,6 +52,31 @@ def test_container_fleet_url_is_mapped_back_to_loopback(tmp_path: Path) -> None:
     assert "host.docker.internal" not in done.stdout
 
 
+def test_edge_cache_skips_when_the_checkout_has_no_rules(tmp_path: Path) -> None:
+    market = tmp_path / "forge-market"
+    (market / "src" / "forge_market").mkdir(parents=True)
+    bin_dir = tmp_path / "bin"
+    bin_dir.mkdir()
+    (bin_dir / "curl").write_text("#!/usr/bin/env bash\nexit 99\n")
+    (bin_dir / "curl").chmod(0o755)
+    env = {
+        **os.environ,
+        "PATH": f"{bin_dir}:{os.environ['PATH']}",
+        "HOME": str(tmp_path),
+        "XDG_CONFIG_HOME": str(tmp_path / "config"),
+        "FORGE_FLEET_BEARER_TOKEN": "test-token",
+        "FORGE_MARKET_ROOT": str(market),
+    }
+    root = tmp_path / "forge-fleet"
+    (root / "scripts").mkdir(parents=True)
+    shutil.copy(REPO / "scripts" / "register-market-studio-edge-cache.sh", root / "scripts")
+    done = subprocess.run(
+        ["bash", str(root / "scripts" / "register-market-studio-edge-cache.sh"), "market-studio"],
+        env=env, capture_output=True, text=True, timeout=60, check=False,
+    )
+    assert done.returncode == 0 and "skip:" in done.stdout, done.stdout + done.stderr
+
+
 def test_packaged_rollout_scripts_ship_the_scripts_they_call() -> None:
     build = (REPO / "packaging" / "scripts" / "build-debs.sh").read_text()
     block = build[build.index("for rollout_script in"):]
