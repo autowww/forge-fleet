@@ -795,7 +795,9 @@ build_market_app_image() {
     export FORGE_MARKET_REQS_HASH="$reqs_hash"
     build_cmd+=(--build-arg "FORGE_MARKET_REQS_HASH=${reqs_hash}")
   fi
-  compose "${files[@]}" "${build_cmd[@]}"
+  # Granite hosts may deny buildx state under ~/.docker (permission denied); classic build works.
+  DOCKER_BUILDKIT="${DOCKER_BUILDKIT:-0}" COMPOSE_DOCKER_CLI_BUILD="${COMPOSE_DOCKER_CLI_BUILD:-0}" \
+    compose "${files[@]}" "${build_cmd[@]}"
   local built_image="${FORGE_MARKET_APP_IMAGE:-forge-market-app:studio}"
   if [[ -n "$git_sha12" ]]; then
     local sha_tag="forge-market-app:${git_sha12}"
