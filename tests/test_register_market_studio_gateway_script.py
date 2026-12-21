@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import os
+import re
 import shutil
 import subprocess
 from pathlib import Path
@@ -49,3 +50,17 @@ def test_container_fleet_url_is_mapped_back_to_loopback(tmp_path: Path) -> None:
     assert any(url.endswith("/v1/app-gateways/market-studio") for url in urls)
     assert any(url.endswith("/v1/app-gateways/market-studio/edge-cache") for url in urls)
     assert "host.docker.internal" not in done.stdout
+
+
+def test_packaged_rollout_scripts_ship_the_scripts_they_call() -> None:
+    build = (REPO / "packaging" / "scripts" / "build-debs.sh").read_text()
+    block = build[build.index("for rollout_script in"):]
+    packaged = set(re.findall(r"([\w.-]+\.sh)", block[: block.index("; do")]))
+    missing = {
+        f"{name} -> {called}"
+        for name in packaged
+        if (REPO / "scripts" / name).is_file()
+        for called in re.findall(r'bash "\$ROOT/scripts/([\w.-]+\.sh)"', (REPO / "scripts" / name).read_text())
+        if called not in packaged
+    }
+    assert not missing, sorted(missing)

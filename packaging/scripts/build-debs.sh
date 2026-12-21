@@ -38,6 +38,7 @@ stage_common_code() {
     fleet-rollout-step.sh \
     fleet-rollout-backup.sh \
     register-market-studio-env-gateway.sh \
+    register-market-studio-edge-cache.sh \
     register-market-studio-gateway.sh \
     register-market-studio-dev-gateway.sh; do
     if [[ -f "${ROOT}/scripts/${rollout_script}" ]]; then
