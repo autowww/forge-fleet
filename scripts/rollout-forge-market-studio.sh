@@ -1130,6 +1130,20 @@ _activate_node_for_ui_build() {
   return 1
 }
 
+# studio-ui imports new KS primitives straight from this checkout, so an existing
+# clone must track origin or the vite build fails on missing files. Dirty trees
+# are left alone so a developer checkout never loses local work.
+_refresh_resolved_kitchensink() {
+  local ks_root="$1"
+  [[ "${FORGE_MARKET_KITCHENSINK_SYNC:-1}" == "1" ]] || return 0
+  [[ -d "${ks_root}/.git" || -f "${ks_root}/.git" ]] || return 0
+  if [[ -n "$(git -C "$ks_root" status --porcelain --untracked-files=no 2>/dev/null)" ]]; then
+    log "WARN: kitchensink ${ks_root} has local changes — skipping sync (studio-ui build may miss new primitives)"
+    return 0
+  fi
+  _sync_kitchensink_for_ui_build "$ks_root" || log "WARN: kitchensink sync failed at ${ks_root}"
+}
+
 _build_studio_ui_static() {
   local ui="${FORGE_MARKET_ROOT}/studio-ui"
   local static_index="${FORGE_MARKET_ROOT}/studio-server/static/studio/index.html"
@@ -1139,7 +1153,10 @@ _build_studio_ui_static() {
     return 0
   fi
   _activate_node_for_ui_build || true
-  if ! _resolve_kitchensink_root >/dev/null; then
+  local resolved_ks
+  if resolved_ks="$(_resolve_kitchensink_root)"; then
+    _refresh_resolved_kitchensink "$resolved_ks"
+  else
     for candidate in \
       "/home/administrator/Code/forgesdlc-kitchensink" \
       "/home/administrator/forgesdlc-kitchensink" \
