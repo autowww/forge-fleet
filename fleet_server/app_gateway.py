@@ -434,6 +434,7 @@ def proxy(
     req_headers: Any,
     body: bytes,
     data_dir: Path | None = None,
+    forward_client_auth: bool = False,
 ) -> tuple[int, dict[str, str], bytes]:
     upstream = str(record.get("upstream") or "").rstrip("/")
     rest = str(rest_path or "").lstrip("/")
@@ -446,7 +447,14 @@ def proxy(
         if val:
             headers[key.title() if "-" in key else key] = val
     bearer = str(record.get("upstream_bearer") or "").strip()
-    if bearer and record.get("inject_bearer", True):
+    if forward_client_auth:
+        inbound = str(req_headers.get("Authorization") or req_headers.get("authorization") or "").strip()
+        cookie = str(req_headers.get("Cookie") or req_headers.get("cookie") or "").strip()
+        if inbound:
+            headers["Authorization"] = inbound
+        if cookie:
+            headers["Cookie"] = cookie
+    elif bearer and record.get("inject_bearer", True):
         headers["Authorization"] = f"Bearer {bearer}"
     timeout_s = _proxy_timeout_s(record, rest_path, method)
     try:

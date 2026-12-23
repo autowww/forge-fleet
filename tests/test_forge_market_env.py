@@ -58,6 +58,22 @@ def test_cold_token_is_secret_and_https_url_is_required(cfg: Path) -> None:
     assert keys["FORGE_COLD_DATA_TOKEN"]["set"] is True and "value" not in keys["FORGE_COLD_DATA_TOKEN"]
     bad, err = forge_market_env.update({"set": {"FORGE_COLD_BASE_URL": "http://cold.forgedc.net"}})
     assert bad == 400 and err["error"] == "invalid_value"
+    market_token = "B" * 32
+    code, out = forge_market_env.update(
+        {
+            "set": {
+                "FORGE_COLD_MARKET_SPACE_ID": "market-cold",
+                "FORGE_COLD_MARKET_DATA_TOKEN": market_token,
+                "FORGE_COLD_NEWS_SPACE_ID": "news-cold",
+                "FORGE_COLD_NEWS_DATA_TOKEN": market_token,
+            }
+        }
+    )
+    assert code == 200
+    assert market_token not in repr(out) and market_token not in repr(forge_market_env.status())
+    keys = forge_market_env.status()["keys"]
+    assert keys["FORGE_COLD_MARKET_SPACE_ID"]["value"] == "market-cold"
+    assert keys["FORGE_COLD_NEWS_DATA_TOKEN"]["set"] is True and "value" not in keys["FORGE_COLD_NEWS_DATA_TOKEN"]
 
 
 def test_replacing_and_unsetting_a_key(cfg: Path) -> None:

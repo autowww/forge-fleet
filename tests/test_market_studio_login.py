@@ -1,0 +1,72 @@
+"""Market Studio Google finish and gateway credential forwarding."""
+
+from __future__ import annotations
+
+from fleet_server import app_gateway, market_studio_login
+from fleet_server.request_guard import evaluate
+
+
+def test_market_gateway_paths() -> None:
+    assert market_studio_login.is_market_gateway_path("/v1/app-gateways/market-studio/api/tickers")
+    assert market_studio_login.is_market_gateway_admin_path("/v1/app-gateways/market-studio/edge-cache", "PUT")
+    assert not market_studio_login.is_market_gateway_path("/v1/app-gateways/other/api/tickers")
+
+
+def test_start_sets_nonce_cookie() -> None:
+    code, headers, _body = market_studio_login.start_redirect("nonce-1")
+    assert code == 302
+    assert "login.forgedc.net/api/auth/oidc/start" in headers["Location"]
+    assert "granite.forgedc.net" in headers["Location"]
+    assert "fms_login_nonce=nonce-1" in headers["Set-Cookie"]
+
+
+def test_finish_rejects_missing_ticket() -> None:
+    code, _headers, body = market_studio_login.finish_login("", {}, "machine")
+    assert code == 400
+    assert b"missing_ticket" in body
+
+
+def test_proxy_forwards_user_token_instead_of_machine_bearer(monkeypatch) -> None:
+    seen: dict[str, str] = {}
+
+    def fake_request(method, target, headers=None, body=None, timeout=0):
+        seen.update(headers or {})
+        return 200, {"Content-Type": "application/json"}, b'{"ok":true}'
+
+    monkeypatch.setattr(app_gateway, "pooled_request", fake_request)
+    status, _headers, _payload = app_gateway.proxy(
+        {
+            "service_id": "market-studio",
+            "upstream": "http://127.0.0.1:19792",
+            "inject_bearer": True,
+            "upstream_bearer": "machine-token",
+        },
+        method="GET",
+        rest_path="api/tickers",
+        query="",
+        req_headers={"Authorization": "Bearer user-token"},
+        body=b"",
+        forward_client_auth=True,
+    )
+    assert status == 200
+    assert seen.get("Authorization") == "Bearer user-token"
+
+
+def test_guard_allows_market_gateway_without_fleet_bearer(tmp_path) -> None:
+    from fleet_server import store
+
+    db = tmp_path / "fleet.sqlite"
+    store.connect(db).close()
+    dec = evaluate(
+        db_path=db,
+        data_dir=tmp_path,
+        method="GET",
+        path="/v1/app-gateways/market-studio/api/tickers",
+        headers={"Authorization": "Bearer user-token"},
+        peer="203.0.113.50:9",
+        body=b"",
+        expected_token="fleet-secret",
+        loopback_skips_auth=False,
+        listen_host="0.0.0.0",
+    )
+    assert dec.allow is True

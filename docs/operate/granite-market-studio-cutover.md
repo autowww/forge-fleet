@@ -9,6 +9,10 @@ Deploy and migrate Forge Market Studio on Granite **without SSH file operations*
 - `FORGE_FLEET_BASE_URL` and `FORGE_FLEET_BEARER_TOKEN` on the operator workstation.
 - **forge-migrator** installed locally (`./scripts/start-migrator.sh`) for sandbox/debug cycles — optional when using Market Studio Settings.
 
+## Market Studio sign-in
+
+Browser and desktop sign-in finish on `https://granite.forgedc.net/_forge_auth/finish`. Fleet redeems the `login.forgedc.net` ticket and asks Market to issue that user’s API token. The Market gateway forwards a user token to Market. Fleet-authenticated job calls still receive the injected machine bearer. Gateway registration and edge-cache updates stay Fleet-bearer only.
+
 ## Preferred operator path — Market Studio Settings
 
 1. Launch UI against Granite data plane (operator optional for migrate only):

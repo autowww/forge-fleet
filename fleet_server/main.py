@@ -501,6 +501,23 @@ class FleetHandler(BaseHTTPRequestHandler):
         if rec is None:
             self._send(404, {"ok": False, "error": "gateway_not_found"})
             return True
+        if (
+            service_id == "market-studio"
+            and method == "GET"
+            and not (rest or "").startswith("api/")
+            and not (rest or "").startswith("health")
+            and not self._fleet_bearer_ok()
+        ):
+            from fleet_server import market_studio_login
+
+            if not market_studio_login.market_user_credential(self.headers):
+                accept = (self.headers.get("Accept") or "").lower()
+                if "text/html" in accept or self._browser_navigation():
+                    self.send_response(302)
+                    self.send_header("Location", "/_forge_auth/start")
+                    self.send_header("Content-Length", "0")
+                    self.end_headers()
+                    return True
         body = b""
         if method in {"POST", "PUT", "PATCH", "DELETE"}:
             # do_PUT caches the body it read for the request guard; reading rfile again blocks the connection forever.
@@ -514,6 +531,9 @@ class FleetHandler(BaseHTTPRequestHandler):
                     body = self.rfile.read(length)
         lifecycle.proxy_enter()
         try:
+            forward_client_auth = False
+            if service_id == "market-studio" and not self._fleet_bearer_ok():
+                forward_client_auth = True
             status, headers, payload = app_gateway.proxy(
                 rec,
                 method=method,
@@ -522,11 +542,48 @@ class FleetHandler(BaseHTTPRequestHandler):
                 req_headers=self.headers,
                 body=body,
                 data_dir=data_dir,
+                forward_client_auth=forward_client_auth,
             )
         finally:
             lifecycle.proxy_exit()
         self._send_raw_with_headers(status, payload, headers)
         return True
+
+    def _handle_market_auth(self, path: str) -> None:
+        from fleet_server import market_studio_login
+
+        parsed = urlparse(self.path)
+        query = parse_qs(parsed.query)
+        if path == "/_forge_auth/start":
+            nonce = (query.get("nonce") or [""])[0].strip()
+            code, headers, body = market_studio_login.start_redirect(nonce)
+            self._send_raw_with_headers(code, body, headers)
+            return
+        rec = app_gateway.load_gateway(self._data_dir(), "market-studio") or {}
+        machine = str(rec.get("upstream_bearer") or "").strip()
+        ticket = (query.get("ticket") or [""])[0].strip()
+        code, headers, body = market_studio_login.finish_login(ticket, self.headers, machine)
+        self._send_raw_with_headers(code, body, headers)
+
+    def _fleet_bearer_ok(self) -> bool:
+        exp = getattr(self.server, "expected_token", "") or ""
+        if not str(exp).strip():
+            return True
+        auth = str(self.headers.get("Authorization") or "")
+        m = re.match(r"Bearer\s+(.+)", auth, re.I)
+        got = (m.group(1) if m else "").strip()
+        return got == str(exp).strip()
+
+    def _market_studio_caller_ok(self, path: str, method: str) -> bool:
+        from fleet_server import market_studio_login
+
+        if market_studio_login.is_market_gateway_admin_path(path, method):
+            return False
+        if not market_studio_login.is_market_gateway_path(path):
+            return False
+        if self._fleet_bearer_ok():
+            return True
+        return bool(market_studio_login.market_user_credential(self.headers) or method.upper() in {"GET", "HEAD", "OPTIONS"})
 
     def _auth_ok(self) -> bool:
         ga = getattr(self, "_guard_auth", None)
@@ -780,6 +837,9 @@ class FleetHandler(BaseHTTPRequestHandler):
 
     def do_GET(self) -> None:
         path = urlparse(self.path).path
+        if path in {"/_forge_auth/start", "/_forge_auth/finish"}:
+            self._handle_market_auth(path)
+            return
         if path == "/admin":
             self.send_response(302)
             self.send_header("Location", "/admin/")
@@ -959,7 +1019,7 @@ class FleetHandler(BaseHTTPRequestHandler):
             if not self._apply_request_guard("GET", path, b""):
                 return
         if path.startswith("/v1/") and not self._v1_anonymous_allowed(path, "GET"):
-            if not self._auth_ok():
+            if not self._auth_ok() and not self._market_studio_caller_ok(path, "GET"):
                 self._send_unauthorized()
                 return
         elif not path.startswith("/v1/"):
@@ -1857,7 +1917,8 @@ class FleetHandler(BaseHTTPRequestHandler):
         self._send(404, {"ok": False, "error": "not_found"})
 
     def do_OPTIONS(self) -> None:
-        if not self._auth_ok():
+        path = urlparse(self.path).path
+        if not self._auth_ok() and not self._market_studio_caller_ok(path, "OPTIONS"):
             self._send_unauthorized()
             return
         if self._handle_app_gateway("OPTIONS"):
@@ -1867,7 +1928,7 @@ class FleetHandler(BaseHTTPRequestHandler):
     def do_POST(self) -> None:
         path = urlparse(self.path).path
         if path.startswith("/v1/app-gateways"):
-            if not self._auth_ok():
+            if not self._auth_ok() and not self._market_studio_caller_ok(path, "POST"):
                 self._send_unauthorized()
                 return
             if self._handle_app_gateway("POST"):
@@ -3158,7 +3219,7 @@ class FleetHandler(BaseHTTPRequestHandler):
                 return
             if self._handle_app_gateway("PUT"):
                 return
-        if not self._auth_ok():
+        if not self._auth_ok() and not self._market_studio_caller_ok(path, "PUT"):
             self._send_unauthorized()
             return
         if self._handle_app_gateway("PUT"):
@@ -3547,7 +3608,7 @@ class FleetHandler(BaseHTTPRequestHandler):
         if path.startswith("/v1/"):
             if not self._apply_request_guard("DELETE", path, b""):
                 return
-        if not self._auth_ok():
+        if not self._auth_ok() and not self._market_studio_caller_ok(path, "DELETE"):
             self._send_unauthorized()
             return
         if self._handle_app_gateway("DELETE"):

@@ -37,8 +37,17 @@ ALLOWED_KEYS: dict[str, Callable[[str], bool]] = {
     "FORGE_COLD_BASE_URL": _https_url,
     "FORGE_COLD_SPACE_ID": _cold_id,
     "FORGE_COLD_DATA_TOKEN": _cold_token,
+    "FORGE_COLD_MARKET_SPACE_ID": _cold_id,
+    "FORGE_COLD_MARKET_DATA_TOKEN": _cold_token,
+    "FORGE_COLD_NEWS_SPACE_ID": _cold_id,
+    "FORGE_COLD_NEWS_DATA_TOKEN": _cold_token,
 }
-SECRET_KEYS = {"FORGE_ECOSYSTEM_BROKER_TOKEN", "FORGE_COLD_DATA_TOKEN"}
+SECRET_KEYS = {
+    "FORGE_ECOSYSTEM_BROKER_TOKEN",
+    "FORGE_COLD_DATA_TOKEN",
+    "FORGE_COLD_MARKET_DATA_TOKEN",
+    "FORGE_COLD_NEWS_DATA_TOKEN",
+}
 
 _lock = threading.Lock()
 
