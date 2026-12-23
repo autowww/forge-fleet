@@ -40,6 +40,26 @@ def test_responses_never_echo_the_token(cfg: Path) -> None:
     assert keys["FORGE_ECOSYSTEM_BROKER_URL"] == {"set": False}
 
 
+def test_cold_token_is_secret_and_https_url_is_required(cfg: Path) -> None:
+    token = "A" * 32
+    code, out = forge_market_env.update(
+        {
+            "set": {
+                "FORGE_COLD_BASE_URL": "https://cold.forgedc.net",
+                "FORGE_COLD_SPACE_ID": "ibkr",
+                "FORGE_COLD_DATA_TOKEN": token,
+            }
+        }
+    )
+    assert code == 200
+    assert token not in repr(out) and token not in repr(forge_market_env.status())
+    keys = forge_market_env.status()["keys"]
+    assert keys["FORGE_COLD_BASE_URL"]["value"] == "https://cold.forgedc.net"
+    assert keys["FORGE_COLD_DATA_TOKEN"]["set"] is True and "value" not in keys["FORGE_COLD_DATA_TOKEN"]
+    bad, err = forge_market_env.update({"set": {"FORGE_COLD_BASE_URL": "http://cold.forgedc.net"}})
+    assert bad == 400 and err["error"] == "invalid_value"
+
+
 def test_replacing_and_unsetting_a_key(cfg: Path) -> None:
     forge_market_env.update({"set": {"FORGE_ECOSYSTEM_SOURCE": "git"}})
     forge_market_env.update({"set": {"FORGE_ECOSYSTEM_SOURCE": "broker"}})

@@ -22,12 +22,23 @@ def _https_url(value: str) -> bool:
     return bool(re.fullmatch(r"https://[A-Za-z0-9.-]+(:[0-9]{1,5})?/?", value))
 
 
+def _cold_id(value: str) -> bool:
+    return bool(re.fullmatch(r"[A-Za-z0-9._-]{1,64}", value))
+
+
+def _cold_token(value: str) -> bool:
+    return bool(re.fullmatch(r"[A-Za-z0-9_-]{16,200}", value))
+
+
 ALLOWED_KEYS: dict[str, Callable[[str], bool]] = {
     "FORGE_ECOSYSTEM_BROKER_URL": _https_url,
     "FORGE_ECOSYSTEM_BROKER_TOKEN": lambda v: bool(re.fullmatch(r"fme_[A-Za-z0-9_-]{16,200}", v)),
     "FORGE_ECOSYSTEM_SOURCE": lambda v: v in {"auto", "broker", "git"},
+    "FORGE_COLD_BASE_URL": _https_url,
+    "FORGE_COLD_SPACE_ID": _cold_id,
+    "FORGE_COLD_DATA_TOKEN": _cold_token,
 }
-SECRET_KEYS = {"FORGE_ECOSYSTEM_BROKER_TOKEN"}
+SECRET_KEYS = {"FORGE_ECOSYSTEM_BROKER_TOKEN", "FORGE_COLD_DATA_TOKEN"}
 
 _lock = threading.Lock()
 

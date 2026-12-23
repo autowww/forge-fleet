@@ -90,6 +90,10 @@ services:
       FORGE_ECOSYSTEM_BROKER_URL: ${FORGE_ECOSYSTEM_BROKER_URL:-}
       FORGE_ECOSYSTEM_BROKER_TOKEN: ${FORGE_ECOSYSTEM_BROKER_TOKEN:-}
       FORGE_ECOSYSTEM_SOURCE: ${FORGE_ECOSYSTEM_SOURCE:-auto}
+      # Mercury cold storage (set with POST /v1/admin/forge-market-env). Granite only.
+      FORGE_COLD_BASE_URL: ${FORGE_COLD_BASE_URL:-}
+      FORGE_COLD_SPACE_ID: ${FORGE_COLD_SPACE_ID:-}
+      FORGE_COLD_DATA_TOKEN: ${FORGE_COLD_DATA_TOKEN:-}
       FORGE_ECOSYSTEM_MIRROR_ROOT: /app/data/ecosystem-mirror
       FORGE_ECOSYSTEM_CACHE_DIR: /app/data/ecosystem-cache
     volumes:
