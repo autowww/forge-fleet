@@ -545,7 +545,7 @@ class FleetHandler(BaseHTTPRequestHandler):
             forward_client_auth = False
             inject_upstream_bearer = True
             if service_id == "market-studio":
-                if self._fleet_bearer_ok():
+                if self._fleet_bearer_matched():
                     forward_client_auth = False
                     inject_upstream_bearer = True
                 elif market_studio_login.market_user_credential(self.headers):
@@ -614,6 +614,16 @@ class FleetHandler(BaseHTTPRequestHandler):
         exp = getattr(self.server, "expected_token", "") or ""
         if not str(exp).strip():
             return True
+        auth = str(self.headers.get("Authorization") or "")
+        m = re.match(r"Bearer\s+(.+)", auth, re.I)
+        got = (m.group(1) if m else "").strip()
+        return got == str(exp).strip()
+
+    def _fleet_bearer_matched(self) -> bool:
+        """True only when the request presents the configured Fleet admin bearer."""
+        exp = getattr(self.server, "expected_token", "") or ""
+        if not str(exp).strip():
+            return False
         auth = str(self.headers.get("Authorization") or "")
         m = re.match(r"Bearer\s+(.+)", auth, re.I)
         got = (m.group(1) if m else "").strip()
