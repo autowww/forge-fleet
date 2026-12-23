@@ -8,7 +8,7 @@ Feature docs (details beyond this table): [CONTAINER-TEMPLATES.md](../build-201/
 
 | Value | Meaning |
 |-------|---------|
-| **none** | No bearer; admin HTML and static under `/admin/`. |
+| **none** | No bearer. On `granite.forgedc.net` and `mercury.forgedc.net`, `/admin/` redirects to `login.forgedc.net` and accepts only `info@autowww.org`. Loopback admin stays available without that browser login. |
 | **worker** | `X-Workspace-Worker-Token` (per job). Not `Authorization`. |
 | **bearer** | `Authorization: Bearer <FLEET_BEARER_TOKEN>` when the server’s auth policy requires it. See **Authentication** below. |
 
@@ -17,7 +17,7 @@ Feature docs (details beyond this table): [CONTAINER-TEMPLATES.md](../build-201/
 | Method | Path | Auth | Notes |
 |--------|------|------|--------|
 | GET | `/admin` | none | 302 redirect to `/admin/` |
-| GET | `/admin/` | none | Admin dashboard HTML (kitchensink theme; polls snapshot). |
+| GET | `/admin/` | none, or Google admin session on the public Fleet hostnames | Admin dashboard HTML (kitchensink theme; polls snapshot). |
 | GET | `/admin/theme.css` | none | Legacy minimal CSS. |
 | GET | `/admin/ks/{path}` | none | Kitchensink `css/` and `js/` assets only. |
 | GET | `/admin/static/{path}` | none | Packaged static (e.g. `gpu-logos/*.png`). |
@@ -87,7 +87,8 @@ Feature docs (details beyond this table): [CONTAINER-TEMPLATES.md](../build-201/
 | POST | `/v1/operator/verify-public-health` | bearer | Server-side `GET {public_url}/v1/health` for Edge tab verify (body: `public_url`, `bearer_token`). |
 | GET | `/v1/capacity` | bearer | Per-node CPU/RAM/GPU headroom for planning (estimates; no reservation ledger). |
 | GET | `/v1/host/container-stats` | bearer | Running Docker containers on this host with **`docker stats`** CPU/memory (cached ~8s; query `refresh=1` to bypass). |
-| GET | `/v1/cluster` | bearer | Cluster dashboard payload: local node + each remote peer — capacity, managed services, container stats (~8s cache). |
+| GET | `/v1/cluster` | bearer or admin session | Cluster dashboard payload: local node + each remote peer — capacity, managed services with descriptions, presence announcements, routing path, container stats (~8s cache). |
+| POST | `/v1/admin/step-up` | admin session | Start a single-use `login.forgedc.net` challenge for `unlink_peer`, `stop_service`, or `cleanup`. Body includes `action`, target, and typed `confirm`. |
 | GET | `/v1/presence` | bearer | Presence matrix: rows are nodes, columns are announced purposes. Local last-state rows plus gzip aggregates from non-main peers. |
 | POST | `/v1/presence/heartbeat` | bearer | One local instance announcement (`id`, `k` kind, `p` purpose, `s` status, `a` auth). Products call this on `127.0.0.1` only. |
 | POST | `/v1/presence/aggregate` | bearer | Gzipped JSON of one node's current local table. Main node stores it as that node's row. A node refuses an aggregate that names itself. |
@@ -97,7 +98,11 @@ Feature docs (details beyond this table): [CONTAINER-TEMPLATES.md](../build-201/
 | GET | `/v1/route-hints` | bearer | Opt-in handshake for products. Returns advertised origins and preferred paths. Never anonymous. Tokens are omitted. |
 | GET | `/v1/remote-peers` | bearer | List configured remote Fleet peers (no secrets). Includes optional `local_url`, `public_url` (alias of `base_url`), and current path. |
 | PUT | `/v1/remote-peers/{id}` | bearer | Create/update peer (`label`, `base_url`, optional `local_url`, `bearer_token`). `base_url` remains the public origin. |
-| DELETE | `/v1/remote-peers/{id}` | bearer | Remove peer from `etc/remote-peers.json`. |
+| DELETE | `/v1/remote-peers/{id}` | bearer | Remove peer from `etc/remote-peers.json`. Browser Cluster delete uses step-up and then this same unlink. |
+| GET | `/v1/remote-peers/{id}/presence` | bearer or admin session | Proxy to peer `GET /v1/presence`. |
+| GET | `/v1/remote-peers/{id}/admin/security/events` | bearer or admin session | Proxy to peer `GET /v1/admin/security/events`. |
+| GET | `/v1/remote-peers/{id}/admin/cleanup-inventory` | bearer or admin session | Proxy to peer `GET /v1/admin/cleanup-inventory`. |
+| POST | `/v1/remote-peers/{id}/admin/cleanup` | bearer | Proxy to peer `POST /v1/admin/cleanup`. |
 | POST | `/v1/remote-peers/{id}/probe` | bearer | `GET {peer}/v1/health` smoke test. |
 | GET | `/v1/remote-peers/{id}/snapshot` | bearer | Proxy to peer `GET /v1/admin/snapshot`. |
 | GET | `/v1/remote-peers/{id}/processes` | bearer | Proxy to peer `GET /v1/host/processes`. |

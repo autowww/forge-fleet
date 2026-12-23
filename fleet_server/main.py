@@ -131,22 +131,31 @@ class FleetHandler(BaseHTTPRequestHandler):
         from fleet_server import dashboard_browser_bearer
 
         data_dir = Path(str(getattr(self.server, "fleet_data_dir", ".") or ".")).resolve()
-        sync_raw = str(os.environ.get("FLEET_SYNC_DASHBOARD_BROWSER_BEARER") or "").strip().lower()
-        sync_enabled = sync_raw in ("1", "true", "yes")
-        if not sync_enabled and dashboard_browser_bearer.configured(data_dir):
-            doc = operator_ui_settings._merge_defaults(operator_ui_settings._load_raw(data_dir))
-            sync_enabled = str(doc.get("machine_role") or "").strip().lower() == "server"
-        if sync_enabled:
-            tok = dashboard_browser_bearer.read_bearer(data_dir)
-            if tok:
-                snippet = (
-                    "<script>(function(){try{var k=\"forgeFleetAdminToken\";"
-                    "if(!localStorage.getItem(k))localStorage.setItem(k,"
-                    + json.dumps(tok)
-                    + ");localStorage.removeItem(\"forgeFleetActiveRemotePeer\");"
-                    "}catch(_e){}})();</script>"
-                )
-                html = html.replace("</head>", snippet + "</head>", 1)
+        from fleet_server import fleet_admin_login
+
+        if fleet_admin_login.requires_browser_login(self.headers):
+            snippet = (
+                "<script>(function(){try{localStorage.removeItem(\"forgeFleetAdminToken\");"
+                "}catch(_e){}})();</script>"
+            )
+            html = html.replace("</head>", snippet + "</head>", 1)
+        else:
+            sync_raw = str(os.environ.get("FLEET_SYNC_DASHBOARD_BROWSER_BEARER") or "").strip().lower()
+            sync_enabled = sync_raw in ("1", "true", "yes")
+            if not sync_enabled and dashboard_browser_bearer.configured(data_dir):
+                doc = operator_ui_settings._merge_defaults(operator_ui_settings._load_raw(data_dir))
+                sync_enabled = str(doc.get("machine_role") or "").strip().lower() == "server"
+            if sync_enabled:
+                tok = dashboard_browser_bearer.read_bearer(data_dir)
+                if tok:
+                    snippet = (
+                        "<script>(function(){try{var k=\"forgeFleetAdminToken\";"
+                        "if(!localStorage.getItem(k))localStorage.setItem(k,"
+                        + json.dumps(tok)
+                        + ");localStorage.removeItem(\"forgeFleetActiveRemotePeer\");"
+                        "}catch(_e){}})();</script>"
+                    )
+                    html = html.replace("</head>", snippet + "</head>", 1)
         self._send_raw(200, html.encode("utf-8"), "text/html; charset=utf-8")
 
     def _serve_admin_packaged_static(self, rel: str) -> None:
@@ -549,19 +558,43 @@ class FleetHandler(BaseHTTPRequestHandler):
         self._send_raw_with_headers(status, payload, headers)
         return True
 
+    def _send_header_pairs(self, code: int, body: bytes, headers: list[tuple[str, str]]) -> None:
+        self.send_response(code)
+        for key, value in headers:
+            self.send_header(key, value)
+        self.send_header("Content-Length", str(len(body)))
+        self.end_headers()
+        self.wfile.write(body)
+
     def _handle_market_auth(self, path: str) -> None:
-        from fleet_server import market_studio_login
+        from fleet_server import fleet_admin_login, market_studio_login
 
         parsed = urlparse(self.path)
         query = parse_qs(parsed.query)
+        if path == "/_forge_auth/admin/start":
+            code, headers, body = fleet_admin_login.start_login(self.headers)
+            self._send_header_pairs(code, body, headers)
+            return
         if path == "/_forge_auth/start":
             nonce = (query.get("nonce") or [""])[0].strip()
             code, headers, body = market_studio_login.start_redirect(nonce)
             self._send_raw_with_headers(code, body, headers)
             return
-        rec = app_gateway.load_gateway(self._data_dir(), "market-studio") or {}
-        machine = str(rec.get("upstream_bearer") or "").strip()
         ticket = (query.get("ticket") or [""])[0].strip()
+        kind = fleet_admin_login.finish_kind(self.headers)
+        data_dir = self._data_dir()
+        if kind == "step":
+            code, headers, body = fleet_admin_login.finish_step_up(
+                data_dir, Path(self.server.db_path), ticket, self.headers
+            )
+            self._send_header_pairs(code, body, headers)
+            return
+        if kind == "admin":
+            code, headers, body = fleet_admin_login.finish_admin_login(data_dir, ticket, self.headers)
+            self._send_header_pairs(code, body, headers)
+            return
+        rec = app_gateway.load_gateway(data_dir, "market-studio") or {}
+        machine = str(rec.get("upstream_bearer") or "").strip()
         code, headers, body = market_studio_login.finish_login(ticket, self.headers, machine)
         self._send_raw_with_headers(code, body, headers)
 
@@ -588,6 +621,11 @@ class FleetHandler(BaseHTTPRequestHandler):
     def _auth_ok(self) -> bool:
         ga = getattr(self, "_guard_auth", None)
         if ga is not None and ga.ok:
+            return True
+        from fleet_server import fleet_admin_login
+
+        data_dir = Path(str(getattr(self.server, "fleet_data_dir", ".") or ".")).resolve()
+        if fleet_admin_login.session_email(data_dir, self.headers):
             return True
         if getattr(self.server, "loopback_bind_skips_auth", False):
             return True
@@ -761,6 +799,27 @@ class FleetHandler(BaseHTTPRequestHandler):
             code, body, ctype = remote_peers.proxy_get(data_dir, peer_id, "/v1/host/profile")
             self._send_proxy_body(code, body, ctype)
             return True
+        m_presence = re.match(r"^/v1/remote-peers/([^/]+)/presence$", path)
+        if m_presence:
+            peer_id = m_presence.group(1)
+            code, body, ctype = remote_peers.proxy_get(data_dir, peer_id, "/v1/presence")
+            self._send_proxy_body(code, body, ctype)
+            return True
+        m_events = re.match(r"^/v1/remote-peers/([^/]+)/admin/security/events$", path)
+        if m_events:
+            peer_id = m_events.group(1)
+            query = urlparse(self.path).query
+            code, body, ctype = remote_peers.proxy_get(
+                data_dir, peer_id, "/v1/admin/security/events", query=query
+            )
+            self._send_proxy_body(code, body, ctype)
+            return True
+        m_clean_inv = re.match(r"^/v1/remote-peers/([^/]+)/admin/cleanup-inventory$", path)
+        if m_clean_inv:
+            peer_id = m_clean_inv.group(1)
+            code, body, ctype = remote_peers.proxy_get(data_dir, peer_id, "/v1/admin/cleanup-inventory")
+            self._send_proxy_body(code, body, ctype)
+            return True
         m_links = re.match(r"^/v1/remote-peers/([^/]+)/mesh/links$", path)
         if m_links:
             peer_id = m_links.group(1)
@@ -837,7 +896,7 @@ class FleetHandler(BaseHTTPRequestHandler):
 
     def do_GET(self) -> None:
         path = urlparse(self.path).path
-        if path in {"/_forge_auth/start", "/_forge_auth/finish"}:
+        if path in {"/_forge_auth/start", "/_forge_auth/finish", "/_forge_auth/admin/start"}:
             self._handle_market_auth(path)
             return
         if path == "/admin":
@@ -847,6 +906,17 @@ class FleetHandler(BaseHTTPRequestHandler):
             self.end_headers()
             return
         if path == "/admin/":
+            from fleet_server import fleet_admin_login
+
+            data_dir = Path(str(getattr(self.server, "fleet_data_dir", ".") or ".")).resolve()
+            if fleet_admin_login.requires_browser_login(self.headers) and not fleet_admin_login.session_email(
+                data_dir, self.headers
+            ):
+                self.send_response(302)
+                self.send_header("Location", "/_forge_auth/admin/start")
+                self.send_header("Content-Length", "0")
+                self.end_headers()
+                return
             self._serve_admin_shell()
             return
         if path == "/admin/capacity.js":
@@ -1161,7 +1231,14 @@ class FleetHandler(BaseHTTPRequestHandler):
             data_dir_c = Path(str(getattr(self.server, "fleet_data_dir", ".") or ".")).resolve()
             q = parse_qs(urlparse(self.path).query)
             skip_cache = (q.get("refresh") or ["0"])[0].strip().lower() in {"1", "true", "yes"}
-            self._send(200, fleet_cluster.cluster_payload(data_dir_c, use_cache=not skip_cache))
+            self._send(
+                200,
+                fleet_cluster.cluster_payload(
+                    data_dir_c,
+                    use_cache=not skip_cache,
+                    db_path=Path(self.server.db_path),
+                ),
+            )
             return
         if path == "/v1/presence":
             from fleet_server import presence
@@ -2048,6 +2125,17 @@ class FleetHandler(BaseHTTPRequestHandler):
                 conn.close()
             self._send(200, {"ok": True, "id": item["instance_id"]})
             return
+        if path == "/v1/admin/step-up":
+            from fleet_server import fleet_admin_login
+
+            data_dir = Path(str(getattr(self.server, "fleet_data_dir", ".") or ".")).resolve()
+            code, payload, cookies = fleet_admin_login.create_challenge(
+                data_dir, self.headers, body if isinstance(body, dict) else {}
+            )
+            raw = json.dumps(payload).encode("utf-8")
+            headers = [("Content-Type", "application/json"), ("Cache-Control", "no-store"), *cookies]
+            self._send_header_pairs(code, raw, headers)
+            return
         if path == "/v1/auth/session":
             from fleet_server import fleet_sessions, request_guard
 
@@ -2172,6 +2260,20 @@ class FleetHandler(BaseHTTPRequestHandler):
                 method="POST",
                 body=b"{}",
                 timeout_s=remote_peers._PROXY_SLOW_TIMEOUT_S,
+            )
+            self._send_proxy_body(code, raw, ctype)
+            return
+        m_remote_cleanup = re.match(r"^/v1/remote-peers/([^/]+)/admin/cleanup$", path)
+        if m_remote_cleanup:
+            data_dir_p = Path(str(getattr(self.server, "fleet_data_dir", ".") or ".")).resolve()
+            peer_id = m_remote_cleanup.group(1)
+            raw_body = json.dumps(body if isinstance(body, dict) else {}).encode("utf-8")
+            code, raw, ctype = remote_peers.proxy_json(
+                data_dir_p,
+                peer_id,
+                "/v1/admin/cleanup",
+                method="POST",
+                body=raw_body,
             )
             self._send_proxy_body(code, raw, ctype)
             return

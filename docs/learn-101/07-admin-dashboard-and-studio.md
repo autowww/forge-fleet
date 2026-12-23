@@ -4,14 +4,14 @@
 
 **Audience:** operators and Lenses users. **Time:** ~15 minutes plus optional Playwright run. **Verify:** you can open **`/admin/`** on your Fleet base URL and correlate a job row with **`GET /v1/jobs/{id}`**.
 
-`/admin/` is the operator console for this Fleet host: host metrics, jobs, container swimlanes, Fleet Apps, capacity guardians, Forge Benchmarks, and cooperative upgrade actions. It polls **`GET /v1/admin/snapshot`** and related admin APIs (never runs root shell commands from the browser).
+`/admin/` is the operator console for this Fleet host: host metrics, jobs, container swimlanes, Fleet Apps, capacity guardians, Forge Benchmarks, and cooperative upgrade actions. On `granite.forgedc.net` and `mercury.forgedc.net`, the browser must sign in through **`https://login.forgedc.net`**. Only **`info@autowww.org`** is accepted. The page polls **`GET /v1/admin/snapshot`** and related admin APIs with that session (never runs root shell commands from the browser). API clients still send the Fleet bearer.
 
 ## Main tabs
 
 | Tab | What you see |
 |-----|----------------|
 | **Overview** | Release identity, jobs-by-status chart, host processes, active workers, recent jobs table |
-| **Cluster** | Full mesh plus the **Forge ecosystem** reference: known products, where they run, service status, and designed connections (gateway, Open WebUI, Market Studio, Fleet). Peer cards show whether traffic is on the local or public path, both URLs, and the last local probe. Host CPU/RAM/GPU, container stats, and start/stop stay below that map. Ignores the Fleet scope dropdown. |
+| **Cluster** | Full mesh plus the **Forge ecosystem** reference: known products, where they run, service status, and designed connections (gateway, Open WebUI, Market Studio, Fleet). Every host card shows routing mode, active local or public path, both URLs, and the last local probe. Managed services show a description; announced presence services are listed under each host. Open a service for recent jobs, mapped container CPU and memory, host telemetry, link samples, and Fleet guard events. **Delete host** unlinks a peer after you type the peer id. **Stop** and **Safe cleanup** use the existing service stop and cleanup inventory. Those three actions require a fresh `login.forgedc.net` confirmation. Ignores the Fleet scope dropdown. |
 | **Graph** | Presence matrix from heartbeats (`GET /v1/presence`). Rows are cluster nodes, columns are announced purposes. Chip border is status; S/W/I marks service, worker, or integration. The detail panel shows the auth mechanism the process declared. This Fleet stores local heartbeats and, when it is not the main node, posts one gzipped aggregate to that peer. Polls only while the tab is visible. |
 | **Services** | Managed compose services (`forge_llm`, Market Studio gateways, …) with start/stop where applicable |
 | **Containers** | Container-type swimlanes from **`GET /v1/container-types`** |

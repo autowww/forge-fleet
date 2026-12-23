@@ -88,3 +88,12 @@ def test_ecosystem_places_known_services():
     assert by_id["fleet"]["placements"][0]["state"] == "up"
     assert by_id["roadrunner"]["status"] == "absent"
     assert by_id["atlas"]["status"] == "absent"
+
+
+def test_job_matcher_ignores_unrelated_job() -> None:
+    job = {"workload_title": "docs health", "argv_preview": "pytest tests/test_docs.py", "meta": {}}
+    assert cluster.job_matches_service(job, "open-webui") is False
+    named = {"workload_title": "rollout", "argv_preview": "compose", "meta": {"rollout_service_id": "open-webui"}}
+    assert cluster.job_matches_service(named, "open-webui") is True
+    container = {"workload_title": "inspect", "argv_preview": "docker logs open-webui-1", "meta": {}}
+    assert cluster.job_matches_service(container, "open-webui", ["open-webui-1"]) is True

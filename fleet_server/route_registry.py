@@ -50,6 +50,28 @@ ROUTE_SPECS: tuple[RouteSpec, ...] = (
     RouteSpec(_p("/v1/capacity"), frozenset({"GET"}), "read:capacity", "read", "capacity"),
     RouteSpec(_p("/v1/host/container-stats"), frozenset({"GET"}), "read:capacity", "read", "host_container_stats"),
     RouteSpec(_p("/v1/cluster"), frozenset({"GET"}), "read:capacity", "read", "cluster_view"),
+    RouteSpec(_p("/v1/remote-peers/[^/]+/presence"), frozenset({"GET"}), "admin", "read", "remote_peer_presence"),
+    RouteSpec(
+        _p("/v1/remote-peers/[^/]+/admin/security/events"),
+        frozenset({"GET"}),
+        "admin",
+        "read",
+        "remote_peer_security_events",
+    ),
+    RouteSpec(
+        _p("/v1/remote-peers/[^/]+/admin/cleanup-inventory"),
+        frozenset({"GET"}),
+        "admin",
+        "read",
+        "remote_peer_cleanup_inventory",
+    ),
+    RouteSpec(
+        _p("/v1/remote-peers/[^/]+/admin/cleanup"),
+        frozenset({"POST"}),
+        "admin",
+        "mutate",
+        "remote_peer_cleanup",
+    ),
     RouteSpec(_p("/v1/mesh/capacity"), frozenset({"GET"}), "read:capacity", "read", "mesh_capacity"),
     RouteSpec(
         _p("/v1/remote-peers/[^/]+/container-stats"),
@@ -223,6 +245,7 @@ ROUTE_SPECS: tuple[RouteSpec, ...] = (
         "read",
         "operator_ui_settings",
     ),
+    RouteSpec(_p("/v1/admin/step-up"), frozenset({"POST"}), "admin", "mutate", "admin_step_up"),
     RouteSpec(_p("/v1/route-table"), frozenset({"GET", "PUT"}), "admin", "read", "route_table"),
     RouteSpec(_p("/v1/route-hints"), frozenset({"GET"}), "read:capacity", "read", "route_hints"),
     RouteSpec(

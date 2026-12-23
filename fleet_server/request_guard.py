@@ -327,6 +327,26 @@ def evaluate(
             return _observe(dec, mode)
 
         bearer = _extract_bearer(headers)
+        if not bearer:
+            from fleet_server import fleet_admin_login
+
+            email = fleet_admin_login.session_email(Path(data_dir), headers, now=now)
+            if email:
+                auth = AuthContext(
+                    ok=True,
+                    scopes=frozenset({"admin"}),
+                    is_admin=True,
+                    source=source,
+                )
+                if not _scope_allows(required_scope, auth.scopes):
+                    dec = GuardDecision(
+                        allow=False,
+                        http_code=403,
+                        body={"ok": False, "error": "forbidden"},
+                        auth=auth,
+                    )
+                    return _observe(dec, mode)
+                return GuardDecision(allow=True, auth=auth)
         if bearer:
             digest = inbound_tokens.hash_token(bearer)
             if digest in state.canary_hashes:

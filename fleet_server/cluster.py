@@ -34,6 +34,9 @@ def container_services_payload(data_dir: Path) -> dict[str, Any]:
             caps = eff.get("effective_capabilities")
             if isinstance(caps, dict) and bool(caps.get("api_manage_services")):
                 row["status"] = _service_status(rec)
+            desc = str(eff.get("description") or "").strip()
+            if desc:
+                row["type_description"] = desc
         rows.append(row)
     return {
         "ok": True,
@@ -52,7 +55,66 @@ def _json_peer_payload(body: bytes, code: int) -> dict[str, Any] | None:
     return doc if isinstance(doc, dict) else None
 
 
-def _local_node(data_dir: Path, *, use_cache: bool) -> dict[str, Any]:
+def _describe_services(services: list[Any]) -> list[dict[str, Any]]:
+    described: list[dict[str, Any]] = []
+    catalog = {str(comp.get("id")): comp for comp in ecosystem._COMPONENTS}
+    for svc in services:
+        if not isinstance(svc, dict):
+            continue
+        row = dict(svc)
+        summary = ""
+        for comp in ecosystem._COMPONENTS:
+            if comp.get("builtin"):
+                continue
+            if ecosystem._matches(comp, row):
+                summary = str(comp.get("summary") or "")
+                row["ecosystem_id"] = comp.get("id")
+                row["ecosystem_label"] = comp.get("label")
+                break
+        label = str(row.get("label") or row.get("id") or "")
+        type_desc = str(row.get("type_description") or "")
+        row["description"] = summary or type_desc or label
+        if catalog and not row.get("description"):
+            row["description"] = label
+        described.append(row)
+    return described
+
+
+def _presence_instances(matrix: dict[str, Any] | None, *, node_id: str | None = None) -> list[dict[str, Any]]:
+    if not isinstance(matrix, dict):
+        return []
+    out: list[dict[str, Any]] = []
+    for cell in matrix.get("cells") or []:
+        if not isinstance(cell, dict):
+            continue
+        cell_node = str(cell.get("node_id") or "")
+        if node_id and cell_node and cell_node != node_id:
+            continue
+        for inst in cell.get("instances") or []:
+            if not isinstance(inst, dict):
+                continue
+            row = dict(inst)
+            row["node_id"] = cell_node
+            row["purpose"] = cell.get("purpose")
+            out.append(row)
+    return out
+
+
+def _local_presence(db_path: Path | None) -> list[dict[str, Any]]:
+    if db_path is None or not db_path.is_file():
+        return []
+    from fleet_server import presence, store
+
+    conn = store.connect(db_path)
+    try:
+        matrix = presence.matrix(conn)
+    finally:
+        conn.close()
+    local = str(matrix.get("node_id") or "")
+    return _presence_instances(matrix, node_id=local or None)
+
+
+def _local_node(data_dir: Path, *, use_cache: bool, db_path: Path | None = None) -> dict[str, Any]:
     cap = capacity.capacity_payload(data_dir)
     svc = container_services_payload(data_dir)
     stats = host_container_stats.container_stats_payload(use_cache=use_cache)
@@ -60,6 +122,19 @@ def _local_node(data_dir: Path, *, use_cache: bool) -> dict[str, Any]:
     if not stats.get("ok"):
         err = str(stats.get("docker_ps_error") or "container_stats_failed")
         partial_errors.append(err)
+    from fleet_server import route_table
+
+    table = route_table.load_table(data_dir)
+    self_urls = table.get("self") if isinstance(table.get("self"), dict) else {}
+    mode = str(table.get("mode") or "auto")
+    local_url = str(self_urls.get("local_url") or "")
+    public_url = str(self_urls.get("public_url") or "")
+    active = "public"
+    if mode == "local" and local_url:
+        active = "local"
+    elif mode == "auto" and local_url:
+        active = "local"
+    services = svc.get("services") if isinstance(svc.get("services"), list) else []
     return {
         "scope": "local",
         "peer_id": None,
@@ -70,9 +145,14 @@ def _local_node(data_dir: Path, *, use_cache: bool) -> dict[str, Any]:
         "role": cap.get("role"),
         "capacity": cap.get("capacity"),
         "degraded": cap.get("degraded"),
-        "services": svc.get("services") if isinstance(svc.get("services"), list) else [],
+        "services": _describe_services(services),
+        "presence": _local_presence(db_path),
         "container_stats": stats,
         "errors": partial_errors,
+        "route_mode": mode,
+        "local_url": local_url,
+        "public_url": public_url,
+        "active_path": active,
     }
 
 
@@ -103,11 +183,16 @@ def _peer_node(data_dir: Path, peer: dict[str, Any], *, use_cache: bool) -> dict
     code2, body2, _ = remote_peers.proxy_get(data_dir, pid, "/v1/container-services")
     svc_doc = _json_peer_payload(body2, code2)
     if svc_doc and svc_doc.get("ok"):
-        row["services"] = svc_doc.get("services") if isinstance(svc_doc.get("services"), list) else []
+        raw_services = svc_doc.get("services") if isinstance(svc_doc.get("services"), list) else []
+        row["services"] = _describe_services(raw_services)
     else:
         row["services"] = []
         err = svc_doc.get("error") if isinstance(svc_doc, dict) else None
         row["errors"].append(err or f"container_services_http_{code2}")
+
+    code_p, body_p, _ = remote_peers.proxy_get(data_dir, pid, "/v1/presence")
+    presence_doc = _json_peer_payload(body_p, code_p)
+    row["presence"] = _presence_instances(presence_doc)
 
     stats_path = f"/v1/host/container-stats{refresh_q}"
     code3, body3, _ = remote_peers.proxy_get(
@@ -134,7 +219,13 @@ def _peer_node(data_dir: Path, peer: dict[str, Any], *, use_cache: bool) -> dict
     return row
 
 
-def cluster_payload(data_dir: Path, *, use_cache: bool = True, cache_ttl_s: float = _CLUSTER_CACHE_TTL_S) -> dict[str, Any]:
+def cluster_payload(
+    data_dir: Path,
+    *,
+    use_cache: bool = True,
+    cache_ttl_s: float = _CLUSTER_CACHE_TTL_S,
+    db_path: Path | None = None,
+) -> dict[str, Any]:
     now = time.time()
     if use_cache:
         with _CLUSTER_LOCK:
@@ -146,7 +237,7 @@ def cluster_payload(data_dir: Path, *, use_cache: bool = True, cache_ttl_s: floa
                 out["cache_age_s"] = round(now - cached_at, 1)
                 return out
 
-    nodes: list[dict[str, Any]] = [_local_node(data_dir, use_cache=use_cache)]
+    nodes: list[dict[str, Any]] = [_local_node(data_dir, use_cache=use_cache, db_path=db_path)]
     listed = remote_peers.list_peers(data_dir)
     for peer in listed.get("peers") or []:
         if not isinstance(peer, dict):
@@ -169,6 +260,27 @@ def cluster_payload(data_dir: Path, *, use_cache: bool = True, cache_ttl_s: floa
         _CLUSTER_CACHE["at"] = now
         _CLUSTER_CACHE["payload"] = json.loads(json.dumps(payload))
     return payload
+
+
+def job_matches_service(job: dict[str, Any], service_id: str, container_names: list[str] | None = None) -> bool:
+    """True when a job preview or detail names this service or one of its containers."""
+    sid = str(service_id or "").strip().lower()
+    if not sid or not isinstance(job, dict):
+        return False
+    meta = job.get("meta") if isinstance(job.get("meta"), dict) else {}
+    if str(meta.get("rollout_service_id") or "").strip().lower() == sid:
+        return True
+    hay = " ".join(
+        str(job.get(key) or "")
+        for key in ("workload_title", "argv_preview", "kind", "id")
+    ).lower()
+    if sid in hay:
+        return True
+    for name in container_names or []:
+        token = str(name or "").strip().lower()
+        if token and token in hay:
+            return True
+    return False
 
 
 def reset_cluster_cache() -> None:
