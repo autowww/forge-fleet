@@ -540,9 +540,20 @@ class FleetHandler(BaseHTTPRequestHandler):
                     body = self.rfile.read(length)
         lifecycle.proxy_enter()
         try:
+            from fleet_server import market_studio_login
+
             forward_client_auth = False
-            if service_id == "market-studio" and not self._fleet_bearer_ok():
-                forward_client_auth = True
+            inject_upstream_bearer = True
+            if service_id == "market-studio":
+                if self._fleet_bearer_ok():
+                    forward_client_auth = False
+                    inject_upstream_bearer = True
+                elif market_studio_login.market_user_credential(self.headers):
+                    forward_client_auth = True
+                    inject_upstream_bearer = False
+                else:
+                    forward_client_auth = False
+                    inject_upstream_bearer = False
             status, headers, payload = app_gateway.proxy(
                 rec,
                 method=method,
@@ -552,6 +563,7 @@ class FleetHandler(BaseHTTPRequestHandler):
                 body=body,
                 data_dir=data_dir,
                 forward_client_auth=forward_client_auth,
+                inject_upstream_bearer=inject_upstream_bearer,
             )
         finally:
             lifecycle.proxy_exit()
@@ -616,7 +628,11 @@ class FleetHandler(BaseHTTPRequestHandler):
             return False
         if self._fleet_bearer_ok():
             return True
-        return bool(market_studio_login.market_user_credential(self.headers) or method.upper() in {"GET", "HEAD", "OPTIONS"})
+        if market_studio_login.market_user_credential(self.headers):
+            return True
+        if "/v1/app-gateways/market-studio/api/" in path:
+            return False
+        return method.upper() in {"GET", "HEAD", "OPTIONS"}
 
     def _auth_ok(self) -> bool:
         ga = getattr(self, "_guard_auth", None)

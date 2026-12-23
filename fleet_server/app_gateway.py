@@ -172,10 +172,12 @@ def save_gateway(data_dir: Path, record: dict[str, Any]) -> dict[str, Any]:
     upstream = validate_loopback_upstream(str(record.get("upstream") or ""))
     existing = load_gateway(data_dir, sid) or {}
     env_name = str(record.get("app_bearer_env") or existing.get("app_bearer_env") or "").strip()
-    upstream_bearer = str(record.get("upstream_bearer") or existing.get("upstream_bearer") or "").strip()
     compose_root_raw = str(record.get("compose_root") or "").strip()
-    if not upstream_bearer and env_name and compose_root_raw:
-        upstream_bearer = read_dotenv_value(Path(compose_root_raw).expanduser() / ".env", env_name)
+    upstream_bearer = str(record.get("upstream_bearer") or "").strip()
+    if not upstream_bearer:
+        upstream_bearer = str(existing.get("upstream_bearer") or "").strip()
+    if compose_root_raw and env_name:
+        upstream_bearer = read_dotenv_value(Path(compose_root_raw).expanduser() / ".env", env_name) or upstream_bearer
     payload = {
         "service_id": sid,
         "upstream": upstream,
@@ -435,6 +437,7 @@ def proxy(
     body: bytes,
     data_dir: Path | None = None,
     forward_client_auth: bool = False,
+    inject_upstream_bearer: bool = True,
 ) -> tuple[int, dict[str, str], bytes]:
     upstream = str(record.get("upstream") or "").rstrip("/")
     rest = str(rest_path or "").lstrip("/")
@@ -454,7 +457,7 @@ def proxy(
             headers["Authorization"] = inbound
         if cookie:
             headers["Cookie"] = cookie
-    elif bearer and record.get("inject_bearer", True):
+    elif inject_upstream_bearer and bearer and record.get("inject_bearer", True):
         headers["Authorization"] = f"Bearer {bearer}"
     timeout_s = _proxy_timeout_s(record, rest_path, method)
     try:

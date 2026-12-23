@@ -26,6 +26,33 @@ def test_finish_rejects_missing_ticket() -> None:
     assert b"missing_ticket" in body
 
 
+def test_proxy_skips_machine_bearer_for_anonymous_market_api(monkeypatch) -> None:
+    seen: dict[str, str] = {}
+
+    def fake_request(method, target, headers=None, body=None, timeout=0):
+        seen.update(headers or {})
+        return 200, {"Content-Type": "application/json"}, b'{"ok":true}'
+
+    monkeypatch.setattr(app_gateway, "pooled_request", fake_request)
+    status, _headers, _payload = app_gateway.proxy(
+        {
+            "service_id": "market-studio",
+            "upstream": "http://127.0.0.1:19792",
+            "inject_bearer": True,
+            "upstream_bearer": "machine-token",
+        },
+        method="GET",
+        rest_path="api/tickers",
+        query="",
+        req_headers={},
+        body=b"",
+        forward_client_auth=False,
+        inject_upstream_bearer=False,
+    )
+    assert status == 200
+    assert "Authorization" not in seen
+
+
 def test_proxy_forwards_user_token_instead_of_machine_bearer(monkeypatch) -> None:
     seen: dict[str, str] = {}
 
