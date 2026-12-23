@@ -294,6 +294,10 @@ def mesh_capacity(data_dir: Path, cache_ttl_s: float = _MESH_CACHE_TTL_S) -> dic
         else:
             err = payload.get("error") if isinstance(payload, dict) else None
             row["error"] = err or ("http_" + str(code))
+        from fleet_server import route_table
+
+        full = remote_peers.get_peer(data_dir, pid) or peer
+        row.update(route_table.peer_view(data_dir, full))
         nodes.append(row)
 
     payload = {

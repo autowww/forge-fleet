@@ -11,7 +11,7 @@
 | Tab | What you see |
 |-----|----------------|
 | **Overview** | Release identity, jobs-by-status chart, host processes, active workers, recent jobs table |
-| **Cluster** | Full mesh plus the **Forge ecosystem** reference: known products, where they run, service status, and designed connections (gateway, Open WebUI, Market Studio, Fleet). Host CPU/RAM/GPU, container stats, and start/stop stay below that map. Ignores the Fleet scope dropdown. |
+| **Cluster** | Full mesh plus the **Forge ecosystem** reference: known products, where they run, service status, and designed connections (gateway, Open WebUI, Market Studio, Fleet). Peer cards show whether traffic is on the local or public path, both URLs, and the last local probe. Host CPU/RAM/GPU, container stats, and start/stop stay below that map. Ignores the Fleet scope dropdown. |
 | **Graph** | Presence matrix from heartbeats (`GET /v1/presence`). Rows are cluster nodes, columns are announced purposes. Chip border is status; S/W/I marks service, worker, or integration. The detail panel shows the auth mechanism the process declared. This Fleet stores local heartbeats and, when it is not the main node, posts one gzipped aggregate to that peer. Polls only while the tab is visible. |
 | **Services** | Managed compose services (`forge_llm`, Market Studio gateways, …) with start/stop where applicable |
 | **Containers** | Container-type swimlanes from **`GET /v1/container-types`** |
@@ -20,17 +20,18 @@
 | **Capacity** | Composite scores, the cluster total, and live peer headroom, plus **Space Guardian** and **Memory Guardian** |
 | **Benchmarks** | Launch hardware and Market Studio runs, watch the live checklist, and read stage measurements |
 
-Use **Settings…** in the scope bar (offcanvas) for connection, machine role, edge checklist, mesh capacity, and generated command recipes.
+Use **Settings…** in the scope bar (offcanvas) for connection, machine role, edge checklist, local/public routing, mesh capacity, and generated command recipes.
 
 ## Settings offcanvas
 
 1. **Connection** — peer id, URL, bearer; **Save connection** (API only); probe and view remote dashboard.
 2. **Machine** — laptop vs public server; edge hostname and Caddy port when publishing.
 3. **Edge** (public server only) — Cloudflare tunnel + unified Caddy checklist; **Verify public health** via **`POST /v1/operator/verify-public-health`**.
-4. **Capacity** — mesh headroom table (`GET /v1/mesh/capacity`) for CPU, RAM, and GPU/VRAM planning estimates. The main **Capacity** tab shows those headroom numbers beside composite scores. Runs are launched on **Benchmarks**. See **[Forge Benchmarks](11-forge-benchmarks.md)**.
-5. **Commands** — generated recipes tagged **web UI** / **user** / **root**; copy shell blocks only when needed.
+4. **Routing** — **Auto**, **Force local**, or **Force public**; this node's local and public URLs; local reprobe interval (`GET`/`PUT /v1/route-table`).
+5. **Capacity** — mesh headroom table (`GET /v1/mesh/capacity`) for CPU, RAM, and GPU/VRAM planning estimates, plus each peer's active path. The main **Capacity** tab shows those headroom numbers beside composite scores. Runs are launched on **Benchmarks**. See **[Forge Benchmarks](11-forge-benchmarks.md)**.
+6. **Commands** — generated recipes tagged **web UI** / **user** / **root**; copy shell blocks only when needed.
 
-**Manage peers…** opens the advanced peer editor (same **`PUT /v1/remote-peers/*`** API). When editing, leave bearer empty to keep the stored token.
+**Manage peers…** opens the advanced peer editor (same **`PUT /v1/remote-peers/*`** API). Store the public origin in **Base URL** and an optional LAN origin in **Local URL**. When editing, leave bearer empty to keep the stored token.
 
 Full operator path: **[Connect to remote Fleet](08-connect-remote-fleet.md)**.
 

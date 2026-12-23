@@ -357,7 +357,13 @@
           esc(mbps) +
           " Mb/s, RTT " +
           esc(rtt) +
-          " ms (1h avg)</li>";
+          " ms (1h avg)" +
+          (e.active_path ? " · path " + esc(e.active_path) : "") +
+          (e.local_url ? " · local " + esc(e.local_url) : "") +
+          (e.public_url ? " · public " + esc(e.public_url) : "") +
+          (e.local_ok === true ? " · local ok" : e.local_ok === false ? " · local down" : "") +
+          (e.last_switch_reason ? " · " + esc(e.last_switch_reason) : "") +
+          "</li>";
       });
       html += "</ul>";
     }

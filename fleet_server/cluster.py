@@ -125,6 +125,9 @@ def _peer_node(data_dir: Path, peer: dict[str, Any], *, use_cache: bool) -> dict
         row["container_stats"] = {"ok": False, "containers": []}
         row["errors"].append(f"container_stats_http_{code3}")
 
+    from fleet_server import route_table
+
+    row.update(route_table.peer_view(data_dir, peer))
     row["ok"] = len(row["errors"]) == 0
     if row["errors"]:
         row["error"] = row["errors"][0]

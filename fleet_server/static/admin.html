@@ -791,8 +791,12 @@
           <input id="fleet-remote-peer-label" class="form-control form-control-sm" placeholder="Remote Fleet" />
         </div>
         <div class="col-12">
-          <label class="form-label small mb-0" for="fleet-remote-peer-base">Base URL</label>
+          <label class="form-label small mb-0" for="fleet-remote-peer-base">Base URL (public)</label>
           <input id="fleet-remote-peer-base" class="form-control form-control-sm fleet-mono" placeholder="https://&lt;FLEET_PUBLIC_BASE_URL&gt;" />
+        </div>
+        <div class="col-12">
+          <label class="form-label small mb-0" for="fleet-remote-peer-local">Local URL (optional)</label>
+          <input id="fleet-remote-peer-local" class="form-control form-control-sm fleet-mono" placeholder="http://192.168.x.x:18767" />
         </div>
         <div class="col-12">
           <label class="form-label small mb-0" for="fleet-remote-peer-bearer">Bearer token</label>
@@ -808,7 +812,7 @@
       <div id="fleet-remote-peer-msg" class="small text-body-secondary mb-3" aria-live="polite"></div>
       <div class="table-responsive">
         <table class="table table-sm table-bordered mb-0">
-          <thead><tr><th>Id</th><th>Label</th><th>Base URL</th><th>Bearer</th><th></th></tr></thead>
+          <thead><tr><th>Id</th><th>Label</th><th>Public URL</th><th>Local URL</th><th>Path</th><th>Bearer</th><th></th></tr></thead>
           <tbody id="fleet-remote-peers-rows"><tr><td colspan="5" class="text-body-secondary">Loading peers…</td></tr></tbody>
         </table>
       </div>
@@ -841,6 +845,9 @@
         </li>
         <li class="nav-item d-none" role="presentation" id="fleet-settings-tab-edge-wrap">
           <button class="nav-link" type="button" data-fleet-settings-tab="edge">Edge</button>
+        </li>
+        <li class="nav-item" role="presentation">
+          <button class="nav-link" type="button" data-fleet-settings-tab="routing">Routing</button>
         </li>
         <li class="nav-item" role="presentation">
           <button class="nav-link" type="button" data-fleet-settings-tab="capacity">Capacity</button>
@@ -960,6 +967,31 @@
         </div>
         <pre class="fleet-mono small p-2 rounded border bg-body-secondary mt-2 mb-0" id="fleet-edge-verify-out" style="max-height: 10rem; overflow: auto">Save machine settings, then verify.</pre>
       </div>
+      <div id="fleet-settings-panel-routing" class="d-none">
+        <p class="small text-body-secondary">Software routing on this Fleet node. Auto prefers a peer local URL when Fleet health answers, then falls back to the public URL. Force local or Force public overrides Auto.</p>
+        <div class="d-flex flex-wrap gap-2 mb-3">
+          <button type="button" class="btn btn-sm btn-outline-primary" id="fleet-route-mode-auto">Auto</button>
+          <button type="button" class="btn btn-sm btn-outline-primary" id="fleet-route-mode-local">Force local</button>
+          <button type="button" class="btn btn-sm btn-outline-primary" id="fleet-route-mode-public">Force public</button>
+        </div>
+        <p class="small mb-2">Current mode: <strong id="fleet-route-mode-label">auto</strong></p>
+        <div class="row g-2 mb-2">
+          <div class="col-md-6">
+            <label class="form-label small mb-0" for="fleet-route-self-local">This node local URL</label>
+            <input id="fleet-route-self-local" class="form-control form-control-sm fleet-mono" placeholder="http://192.168.x.x:18767" />
+          </div>
+          <div class="col-md-6">
+            <label class="form-label small mb-0" for="fleet-route-self-public">This node public URL</label>
+            <input id="fleet-route-self-public" class="form-control form-control-sm fleet-mono" placeholder="https://host.example" />
+          </div>
+          <div class="col-md-6">
+            <label class="form-label small mb-0" for="fleet-route-probe-interval">Local reprobe interval (seconds)</label>
+            <input id="fleet-route-probe-interval" class="form-control form-control-sm fleet-mono" type="number" min="60" max="86400" value="3600" />
+          </div>
+        </div>
+        <button type="button" class="btn btn-sm btn-primary mb-2" id="fleet-route-save">Save routing</button>
+        <pre class="fleet-mono small p-2 rounded border bg-body-secondary mb-0" id="fleet-route-status" style="max-height: 10rem; overflow: auto">Open this tab to load the routing table.</pre>
+      </div>
       <div id="fleet-settings-panel-capacity" class="d-none">
         <p class="small text-body-secondary mb-2">
           Planning estimates for CPU, RAM, and GPU/VRAM headroom. Job reservations are not enforced yet.
@@ -974,11 +1006,12 @@
                 <th>RAM avail</th>
                 <th>GPU</th>
                 <th>VRAM avail</th>
+                <th>Path</th>
                 <th>Status</th>
               </tr>
             </thead>
             <tbody id="fleet-capacity-rows">
-              <tr><td colspan="6" class="text-body-secondary">Open this tab to load mesh capacity.</td></tr>
+              <tr><td colspan="7" class="text-body-secondary">Open this tab to load mesh capacity.</td></tr>
             </tbody>
           </table>
         </div>
@@ -5250,6 +5283,10 @@ command -v nvidia-smi &gt;/dev/null &amp;&amp; nvidia-smi -q -d POWER 2&gt;/dev/
                   esc(p.label || "") +
                   "</td><td class=\"fleet-mono small\">" +
                   esc(p.base_url || "") +
+                  "</td><td class=\"fleet-mono small\">" +
+                  esc(p.local_url || "—") +
+                  "</td><td>" +
+                  esc(p.active_path || "public") +
                   "</td><td>" +
                   (p.bearer_configured ? "yes" : "no") +
                   '</td><td class="text-nowrap"><button type="button" class="btn btn-sm btn-outline-secondary me-1 fleet-remote-use-peer" data-peer-id="' +
@@ -5260,14 +5297,16 @@ command -v nvidia-smi &gt;/dev/null &amp;&amp; nvidia-smi -q -d POWER 2&gt;/dev/
                   esc(p.label || "") +
                   '" data-peer-base="' +
                   esc(p.base_url || "") +
+                  '" data-peer-local="' +
+                  esc(p.local_url || "") +
                   '">Edit</button></td></tr>'
                 );
               })
               .join("")
-          : "<tr><td colspan=\"5\" class=\"text-body-secondary\">No peers configured.</td></tr>";
+          : "<tr><td colspan=\"7\" class=\"text-body-secondary\">No peers configured.</td></tr>";
         populateFleetScopeSelect(peers);
       } catch (e) {
-        tbody.innerHTML = "<tr><td colspan=\"5\" class=\"text-danger\">" + esc(String(e)) + "</td></tr>";
+        tbody.innerHTML = "<tr><td colspan=\"7\" class=\"text-danger\">" + esc(String(e)) + "</td></tr>";
       }
     }
 
@@ -5275,10 +5314,12 @@ command -v nvidia-smi &gt;/dev/null &amp;&amp; nvidia-smi -q -d POWER 2&gt;/dev/
       var idEl = document.getElementById("fleet-remote-peer-id");
       var labelEl = document.getElementById("fleet-remote-peer-label");
       var baseEl = document.getElementById("fleet-remote-peer-base");
+      var localEl = document.getElementById("fleet-remote-peer-local");
       var bearerEl = document.getElementById("fleet-remote-peer-bearer");
       if (idEl) idEl.value = peer && peer.id ? String(peer.id) : "";
       if (labelEl) labelEl.value = peer && peer.label ? String(peer.label) : "";
       if (baseEl) baseEl.value = peer && peer.base_url ? String(peer.base_url) : "";
+      if (localEl) localEl.value = peer && peer.local_url ? String(peer.local_url) : "";
       if (bearerEl) bearerEl.value = "";
     }
 
@@ -6984,7 +7025,7 @@ command -v nvidia-smi &gt;/dev/null &amp;&amp; nvidia-smi -q -d POWER 2&gt;/dev/
 
     function fleetSettingsShowTab(tab) {
       var name = tab || "connection";
-      ["connection", "machine", "edge", "capacity", "commands"].forEach(function (t) {
+      ["connection", "machine", "edge", "routing", "capacity", "commands"].forEach(function (t) {
         var panel = document.getElementById("fleet-settings-panel-" + t);
         if (panel) panel.classList.toggle("d-none", t !== name);
       });
@@ -6997,6 +7038,87 @@ command -v nvidia-smi &gt;/dev/null &amp;&amp; nvidia-smi -q -d POWER 2&gt;/dev/
         fleetEdgeCacheRefreshFromDom();
       }
       if (name === "capacity") fleetCapacityLoad();
+      if (name === "routing") fleetRouteLoad();
+    }
+
+    function fleetRouteSetModeButtons(mode) {
+      ["auto", "local", "public"].forEach(function (m) {
+        var btn = document.getElementById("fleet-route-mode-" + m);
+        if (!btn) return;
+        btn.classList.toggle("btn-primary", m === mode);
+        btn.classList.toggle("btn-outline-primary", m !== mode);
+      });
+      var label = document.getElementById("fleet-route-mode-label");
+      if (label) label.textContent = mode || "auto";
+    }
+
+    function fleetRouteRender(doc) {
+      var mode = (doc && doc.mode) || "auto";
+      fleetRouteSetModeButtons(mode);
+      var selfDoc = (doc && doc.self) || {};
+      var localEl = document.getElementById("fleet-route-self-local");
+      var publicEl = document.getElementById("fleet-route-self-public");
+      var intervalEl = document.getElementById("fleet-route-probe-interval");
+      if (localEl) localEl.value = selfDoc.local_url || "";
+      if (publicEl) publicEl.value = selfDoc.public_url || "";
+      if (intervalEl) intervalEl.value = String(doc.probe_interval_s || 3600);
+      var status = document.getElementById("fleet-route-status");
+      if (!status) return;
+      var peers = (doc && doc.peers) || [];
+      if (!peers.length) {
+        status.textContent = "Mode " + mode + ". No peers configured.";
+        return;
+      }
+      status.textContent = peers
+        .map(function (p) {
+          return (
+            (p.id || "") +
+            " path=" +
+            (p.active_path || "public") +
+            " local_ok=" +
+            String(p.local_ok) +
+            " reason=" +
+            (p.last_switch_reason || "")
+          );
+        })
+        .join("\n");
+    }
+
+    function fleetRouteLoad() {
+      fleetApi("/v1/route-table")
+        .then(function (r) {
+          return r.json();
+        })
+        .then(fleetRouteRender)
+        .catch(function (e) {
+          var status = document.getElementById("fleet-route-status");
+          if (status) status.textContent = String(e);
+        });
+    }
+
+    function fleetRouteSave(extra) {
+      var body = {
+        mode: ((document.getElementById("fleet-route-mode-label") || {}).textContent || "auto").trim(),
+        probe_interval_s: parseInt(((document.getElementById("fleet-route-probe-interval") || {}).value || "3600"), 10) || 3600,
+        self: {
+          local_url: ((document.getElementById("fleet-route-self-local") || {}).value || "").trim(),
+          public_url: ((document.getElementById("fleet-route-self-public") || {}).value || "").trim(),
+        },
+      };
+      if (extra && extra.mode) body.mode = extra.mode;
+      fleetApi("/v1/route-table", {
+        method: "PUT",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(body),
+      })
+        .then(function (r) {
+          return r.json();
+        })
+        .then(fleetRouteRender)
+        .catch(function (e) {
+          var status = document.getElementById("fleet-route-status");
+          if (status) status.textContent = String(e);
+        });
     }
 
     function fleetSettingsCollectPayload() {
@@ -7235,13 +7357,13 @@ command -v nvidia-smi &gt;/dev/null &amp;&amp; nvidia-smi -q -d POWER 2&gt;/dev/
     function fleetCapacityLoad() {
       var tbody = document.getElementById("fleet-capacity-rows");
       if (!tbody) return;
-      tbody.innerHTML = '<tr><td colspan="6" class="text-body-secondary">Loading…</td></tr>';
+      tbody.innerHTML = '<tr><td colspan="7" class="text-body-secondary">Loading…</td></tr>';
       fleetApi("/v1/mesh/capacity")
         .then(function (res) { return res.json(); })
         .then(function (j) {
           var nodes = j.nodes || [];
           if (!nodes.length) {
-            tbody.innerHTML = '<tr><td colspan="6" class="text-body-secondary">No capacity data.</td></tr>';
+            tbody.innerHTML = '<tr><td colspan="7" class="text-body-secondary">No capacity data.</td></tr>';
             return;
           }
           tbody.innerHTML = nodes
@@ -7253,6 +7375,8 @@ command -v nvidia-smi &gt;/dev/null &amp;&amp; nvidia-smi -q -d POWER 2&gt;/dev/
               var name = n.label || n.node_id || n.peer_id || "—";
               if (n.scope === "local") name = "Local (" + (n.node_id || "this host") + ")";
               var status = n.ok ? "ok" : esc(n.error || "error");
+              var path = n.scope === "peer" ? n.active_path || "public" : "—";
+              if (n.scope === "peer" && n.last_switch_reason) path += " · " + n.last_switch_reason;
               return (
                 "<tr><td>" +
                 esc(name) +
@@ -7264,6 +7388,8 @@ command -v nvidia-smi &gt;/dev/null &amp;&amp; nvidia-smi -q -d POWER 2&gt;/dev/
                 esc(fleetCapacityFormatGpu(gpus)) +
                 "</td><td class=\"fleet-mono small\">" +
                 esc(fleetCapacityFormatVram(gpus)) +
+                "</td><td class=\"small fleet-mono\">" +
+                esc(path) +
                 "</td><td class=\"small\">" +
                 status +
                 "</td></tr>"
@@ -7273,7 +7399,7 @@ command -v nvidia-smi &gt;/dev/null &amp;&amp; nvidia-smi -q -d POWER 2&gt;/dev/
         })
         .catch(function (e) {
           tbody.innerHTML =
-            '<tr><td colspan="6" class="text-danger">' + esc(String(e)) + "</td></tr>";
+            '<tr><td colspan="7" class="text-danger">' + esc(String(e)) + "</td></tr>";
         });
     }
 
@@ -7654,12 +7780,13 @@ command -v nvidia-smi &gt;/dev/null &amp;&amp; nvidia-smi -q -d POWER 2&gt;/dev/
         var id = (document.getElementById("fleet-remote-peer-id") || {}).value || "";
         var label = (document.getElementById("fleet-remote-peer-label") || {}).value || "";
         var base = (document.getElementById("fleet-remote-peer-base") || {}).value || "";
+        var localUrl = (document.getElementById("fleet-remote-peer-local") || {}).value || "";
         var bearer = (document.getElementById("fleet-remote-peer-bearer") || {}).value || "";
         var msg = document.getElementById("fleet-remote-peer-msg");
         fleetApi("/v1/remote-peers/" + encodeURIComponent(id.trim()), {
           method: "PUT",
           headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ label: label, base_url: base, bearer_token: bearer }),
+          body: JSON.stringify({ label: label, base_url: base, local_url: localUrl, bearer_token: bearer }),
         })
           .then(function (res) { return res.json().then(function (j) { return { res: res, j: j }; }); })
           .then(function (out) {
@@ -7718,8 +7845,24 @@ command -v nvidia-smi &gt;/dev/null &amp;&amp; nvidia-smi -q -d POWER 2&gt;/dev/
         id: editBtn.getAttribute("data-peer-id") || "",
         label: editBtn.getAttribute("data-peer-label") || "",
         base_url: editBtn.getAttribute("data-peer-base") || "",
+        local_url: editBtn.getAttribute("data-peer-local") || "",
       });
     });
+
+    ["auto", "local", "public"].forEach(function (mode) {
+      var btn = document.getElementById("fleet-route-mode-" + mode);
+      if (!btn) return;
+      btn.addEventListener("click", function () {
+        fleetRouteSetModeButtons(mode);
+        fleetRouteSave({ mode: mode });
+      });
+    });
+    var fleetRouteSaveBtn = document.getElementById("fleet-route-save");
+    if (fleetRouteSaveBtn) {
+      fleetRouteSaveBtn.addEventListener("click", function () {
+        fleetRouteSave();
+      });
+    }
 
     var fleetSysCopy = document.getElementById("fleet-system-update-copy");
     if (fleetSysCopy) {

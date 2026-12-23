@@ -40,6 +40,7 @@ from fleet_server import (
     edge_cache,
     operator_ui_settings,
     remote_peers,
+    route_table,
     rollout_status,
     service_rollout,
     service_source_overlay,
@@ -1139,6 +1140,22 @@ class FleetHandler(BaseHTTPRequestHandler):
         if path == "/v1/operator/ui-settings":
             data_dir = Path(str(getattr(self.server, "fleet_data_dir", ".") or ".")).resolve()
             self._send(200, operator_ui_settings.get_settings(data_dir))
+            return
+        if path == "/v1/route-table":
+            data_dir = Path(str(getattr(self.server, "fleet_data_dir", ".") or ".")).resolve()
+            peers = [
+                remote_peers.get_peer(data_dir, str(p.get("id") or ""))
+                for p in remote_peers.list_peers(data_dir).get("peers") or []
+            ]
+            self._send(200, route_table.public_payload(data_dir, [p for p in peers if p]))
+            return
+        if path == "/v1/route-hints":
+            data_dir = Path(str(getattr(self.server, "fleet_data_dir", ".") or ".")).resolve()
+            peers = [
+                remote_peers.get_peer(data_dir, str(p.get("id") or ""))
+                for p in remote_peers.list_peers(data_dir).get("peers") or []
+            ]
+            self._send(200, route_table.route_hints_payload(data_dir, [p for p in peers if p]))
             return
         if path == "/v1/host/profile":
             from fleet_server import host_profile
@@ -3157,6 +3174,19 @@ class FleetHandler(BaseHTTPRequestHandler):
             data_dir = Path(str(getattr(self.server, "fleet_data_dir", ".") or ".")).resolve()
             self._send(200, operator_ui_settings.put_settings(data_dir, body))
             return
+        if path == "/v1/route-table":
+            body = self._read_json()
+            data_dir = Path(str(getattr(self.server, "fleet_data_dir", ".") or ".")).resolve()
+            saved = route_table.save_table(data_dir, body if isinstance(body, dict) else {})
+            if not saved.get("ok"):
+                self._send(400, saved)
+                return
+            peers = [
+                remote_peers.get_peer(data_dir, str(p.get("id") or ""))
+                for p in remote_peers.list_peers(data_dir).get("peers") or []
+            ]
+            self._send(200, route_table.public_payload(data_dir, [p for p in peers if p]))
+            return
         if path == "/v1/operator/dashboard-browser-bearer":
             if not self._auth_ok():
                 self._send_unauthorized()
@@ -3201,12 +3231,14 @@ class FleetHandler(BaseHTTPRequestHandler):
         m_peer_put = re.match(r"^/v1/remote-peers/([^/]+)$", path)
         if m_peer_put:
             body = self._read_json()
+            local_url = body.get("local_url") if isinstance(body, dict) and "local_url" in body else None
             out = remote_peers.upsert_peer(
                 data_dir,
                 m_peer_put.group(1),
                 label=str(body.get("label") or ""),
                 base_url=str(body.get("base_url") or ""),
                 bearer_token=str(body.get("bearer_token") or ""),
+                local_url=None if local_url is None else str(local_url),
             )
             if not out.get("ok"):
                 code = 400 if out.get("error") != "not_found" else 404

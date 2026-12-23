@@ -223,6 +223,8 @@ ROUTE_SPECS: tuple[RouteSpec, ...] = (
         "read",
         "operator_ui_settings",
     ),
+    RouteSpec(_p("/v1/route-table"), frozenset({"GET", "PUT"}), "admin", "read", "route_table"),
+    RouteSpec(_p("/v1/route-hints"), frozenset({"GET"}), "read:capacity", "read", "route_hints"),
     RouteSpec(
         _p("/v1/operator/dashboard-browser-bearer"),
         frozenset({"PUT"}),

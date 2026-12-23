@@ -9,7 +9,7 @@
 | Layer | Behavior |
 |-------|----------|
 | **Job execution** | Each Fleet host runs `docker_argv` (and related) jobs **on that host only**. There is no automatic cross-node job forward or placement in production yet. |
-| **Federated admin** | A **laptop** Fleet (`127.0.0.1:18766`) can register **remote peers** in `{FLEET_DATA_DIR}/etc/remote-peers.json` and proxy read-only admin calls (`snapshot`, `telemetry`, `jobs`, `capacity`). See [Connect to remote Fleet](../learn-101/08-connect-remote-fleet.md). |
+| **Federated admin** | A Fleet node can register **remote peers** in `{FLEET_DATA_DIR}/etc/remote-peers.json` and proxy admin calls (`snapshot`, `telemetry`, `jobs`, `capacity`). Peer traffic uses the node routing table: Auto prefers an optional `local_url`, falls back to public `base_url` on transport failure, and reprobes local about hourly. See [Connect to remote Fleet](../learn-101/08-connect-remote-fleet.md). |
 | **Market data plane** | **Granite** (or another public Fleet host) runs managed compose for Market Studio: Postgres + `market-app`. Analyst laptops use **thin client** Market Studio (`:9792`) and relay research `/api/*` through a Fleet **app gateway** (`/v1/app-gateways/{id}/…`). |
 | **Environments** | DEV and PROD Market stacks are separate gateways and compose roots — [Fleet environments](environments.md), [Granite Market Studio environments](granite-market-studio-environments.md). |
 
@@ -46,12 +46,20 @@ Machine role (laptop vs server) is also captured in admin **Settings → Machine
 
 | Artifact | Location | Purpose |
 |----------|----------|---------|
-| `etc/remote-peers.json` | `FLEET_DATA_DIR` | Peer id, `base_url`, `bearer_token` (secrets not returned on GET) |
+| `etc/remote-peers.json` | `FLEET_DATA_DIR` | Peer id, public `base_url`, optional `local_url`, `bearer_token` (secrets not returned on GET) |
+| `etc/route-table.json` | `FLEET_DATA_DIR` | Node mode (`auto` / `local` / `public`), advertised self URLs, probe interval. Mode 600. |
+| `etc/route-state.json` | `FLEET_DATA_DIR` | Per-peer active path, last local probe, and public-hold after a local transport failure |
 | `etc/services/*.json` | `FLEET_DATA_DIR` | Managed compose (Market Studio, forge_llm, …) |
 | App gateway registry | Fleet SQLite + `PUT /v1/app-gateways/{id}` | Loopback upstream for HTTPS edge (`register_edge_route` migration step) |
 | Market data-plane pref | Laptop `data/operator/data-plane-pref.json` | `gateway_url`, `environment_label` when remote |
 
-API tables: [HTTP API reference](../reference/01-http-api-reference.md) (`/v1/remote-peers/*`, `/v1/app-gateways/*`, `/v1/mesh/capacity`, `/v1/environments`).
+Software routing stays on configured HTTP origins. Fleet does not discover LAN addresses, and it does not change DNS, tunnels, or Caddy binds. App gateways stay loopback-only on the same host.
+
+**Auto** tries a peer `local_url` when `{local}/v1/health` returns Fleet `service=forge-fleet`. A connect error, timeout, or other failure before an HTTP response switches that peer to `base_url` and holds public until a later local probe succeeds. HTTP responses such as 401, 403, 404, or 5xx stay on the origin that answered. **Force local** uses only `local_url`. **Force public** uses only `base_url`.
+
+Products keep the endpoints they already call. A product that opts in may call authenticated `GET /v1/route-hints`, probe a suggested local origin, and switch only after `/v1/health` succeeds.
+
+API tables: [HTTP API reference](../reference/01-http-api-reference.md) (`/v1/remote-peers/*`, `/v1/route-table`, `/v1/route-hints`, `/v1/app-gateways/*`, `/v1/mesh/capacity`, `/v1/environments`).
 
 ## Operator paths
 

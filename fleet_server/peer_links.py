@@ -41,17 +41,50 @@ def probe_peer(data_dir: Path, peer_id: str, bearer: str) -> dict[str, Any]:
     peer = remote_peers.get_peer(data_dir, peer_id)
     if not peer:
         return {"ok": False, "error": "peer_not_found"}
-    base = str(peer.get("base_url") or "").rstrip("/")
+    from fleet_server import route_table
+
+    choice = route_table.choose_origin(data_dir, peer)
+    base = str(choice.get("url") or "").rstrip("/")
+    if choice.get("path") == "local" and not base:
+        return {"ok": False, "error": "local_url_missing", "path": "local"}
+    if not base:
+        base = str(peer.get("base_url") or "").rstrip("/")
     tok = bearer or str(peer.get("bearer_token") or "")
     headers = {"Authorization": f"Bearer {tok}"} if tok else {}
+    if choice.get("path") == "local" and choice.get("fallback"):
+        timeout_local = float(choice.get("local_timeout_s") or 2.0)
+        local_ok, local_err = route_table.probe_fleet_health(base, timeout_local)
+        if not local_ok:
+            route_table.mark_public_hold(data_dir, peer_id, local_err)
+            base = str(peer.get("base_url") or "").rstrip("/")
+            choice = {**choice, "path": "public", "fallback": False}
     t0 = time.perf_counter()
     try:
         req = urllib.request.Request(f"{base}/v1/health", headers=headers)
         with urllib.request.urlopen(req, timeout=15) as resp:
             resp.read()
         rtt_ms = (time.perf_counter() - t0) * 1000.0
+        if choice.get("path") == "local":
+            route_table.mark_local_ok(data_dir, peer_id, reason=str(choice.get("reason") or "local_ok"))
+    except urllib.error.HTTPError as ex:
+        return {"ok": False, "error": f"http_{ex.code}", "path": choice.get("path")}
     except (urllib.error.URLError, OSError, TimeoutError) as ex:
-        return {"ok": False, "error": str(ex)[:200]}
+        if choice.get("fallback") and choice.get("path") == "local":
+            route_table.mark_public_hold(data_dir, peer_id, str(ex)[:200])
+            public = str(peer.get("base_url") or "").rstrip("/")
+            try:
+                t0 = time.perf_counter()
+                req = urllib.request.Request(f"{public}/v1/health", headers=headers)
+                with urllib.request.urlopen(req, timeout=15) as resp:
+                    resp.read()
+                rtt_ms = (time.perf_counter() - t0) * 1000.0
+                base = public
+            except urllib.error.HTTPError as ex2:
+                return {"ok": False, "error": f"http_{ex2.code}", "path": "public"}
+            except (urllib.error.URLError, OSError, TimeoutError) as ex2:
+                return {"ok": False, "error": str(ex2)[:200], "path": "public"}
+        else:
+            return {"ok": False, "error": str(ex)[:200], "path": choice.get("path")}
     t1 = time.perf_counter()
     try:
         req = urllib.request.Request(f"{base}/v1/host/link-probe", headers=headers)
@@ -59,7 +92,7 @@ def probe_peer(data_dir: Path, peer_id: str, bearer: str) -> dict[str, Any]:
             data = resp.read()
         elapsed = max(time.perf_counter() - t1, 1e-6)
         mbps = (len(data) * 8) / (elapsed * 1_000_000)
-        return {"ok": True, "rtt_ms": rtt_ms, "throughput_mbps": mbps}
+        return {"ok": True, "rtt_ms": rtt_ms, "throughput_mbps": mbps, "path": "public" if base == str(peer.get("base_url") or "").rstrip("/") else "local"}
     except (urllib.error.URLError, OSError, TimeoutError) as ex:
         return {"ok": False, "rtt_ms": rtt_ms, "error": str(ex)[:200]}
 
@@ -91,6 +124,10 @@ def mesh_links_payload(db_path: Path, data_dir: Path) -> dict[str, Any]:
                 for r in rows
             ]
             hour = [s for s in samples if s["ts"] >= now - 3600 and s["ok"]]
+            from fleet_server import route_table
+
+            full = remote_peers.get_peer(data_dir, pid) or peer
+            view = route_table.peer_view(data_dir, full)
             edges.append(
                 {
                     "peer_id": pid,
@@ -98,6 +135,13 @@ def mesh_links_payload(db_path: Path, data_dir: Path) -> dict[str, Any]:
                     "samples": samples[:10],
                     "stats_1h": _stats(hour),
                     "stats_24h": _stats([s for s in samples if s["ok"]]),
+                    "active_path": view.get("active_path"),
+                    "local_url": view.get("local_url"),
+                    "public_url": view.get("public_url"),
+                    "local_ok": view.get("local_ok"),
+                    "last_local_probe_at": view.get("last_local_probe_at"),
+                    "last_switch_reason": view.get("last_switch_reason"),
+                    "route_mode": view.get("route_mode"),
                 }
             )
     finally:
@@ -132,11 +176,18 @@ def start_hourly_probes(db_path: Path, data_dir: Path, bearer: str) -> None:
         from fleet_server import store
 
         while True:
-            time.sleep(3600)
+            from fleet_server import route_table
+
+            interval = int(route_table.load_table(data_dir).get("probe_interval_s") or 3600)
+            time.sleep(max(60, interval))
             conn = store.connect(db_path)
             try:
+                peers_full = []
                 for peer in remote_peers.list_peers(data_dir).get("peers") or []:
                     pid = str(peer.get("id") or "")
+                    full = remote_peers.get_peer(data_dir, pid)
+                    if full:
+                        peers_full.append(full)
                     res = probe_peer(data_dir, pid, bearer)
                     record_sample(
                         conn,
@@ -146,6 +197,7 @@ def start_hourly_probes(db_path: Path, data_dir: Path, bearer: str) -> None:
                         throughput_mbps=res.get("throughput_mbps"),
                         error=res.get("error"),
                     )
+                route_table.reprobe_local_peers(data_dir, peers_full)
             finally:
                 conn.close()
 

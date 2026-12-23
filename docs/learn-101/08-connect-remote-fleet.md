@@ -73,6 +73,20 @@ curl -fsS -X PUT "http://127.0.0.1:18766/v1/remote-peers/remote-worker" \
     '{label:"Remote Fleet", base_url:$url, bearer_token:$tok}')"
 ```
 
+`base_url` is the public origin. On a Fleet host that can reach the peer on a LAN URL, add optional `local_url`. Existing peer files that only store `base_url` keep using that public origin.
+
+## Step 2b — Local / public routing
+
+Each Fleet node stores **Settings… → Routing** in `etc/route-table.json`:
+
+1. **Auto** (default) — prefer the peer local URL when Fleet health answers; on transport failure use the public URL; reprobe local about once an hour.
+2. **Force local** — call only the local URL. A missing or unreachable local URL returns `upstream_unreachable`.
+3. **Force public** — call only `base_url`.
+
+Enter this node's own local and public URLs on the same tab so opt-in products can read them from `GET /v1/route-hints`. Cluster and Capacity show the active path, both URLs, and the last local probe.
+
+Anonymous `GET /v1/health` stays minimal and does not publish local URLs.
+
 ## Step 3 — Verify probe
 
 ```bash

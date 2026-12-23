@@ -299,7 +299,24 @@
       '<h3 class="h6 text-uppercase text-body-secondary mb-2">' +
       esc(node.label || node.node_id || "Node") +
       (node.scope === "peer" ? ' <span class="badge text-bg-secondary">peer</span>' : "") +
+      (node.scope === "peer" && node.active_path
+        ? ' <span class="badge ' +
+          (node.active_path === "local" ? "text-bg-success" : "text-bg-info") +
+          '">' +
+          esc(node.active_path) +
+          "</span>"
+        : "") +
       "</h3>" +
+      (node.scope === "peer"
+        ? '<p class="small text-body-secondary fleet-mono mb-2">Route ' +
+          esc(node.active_path || "public") +
+          (node.local_url ? " · local " + esc(node.local_url) : "") +
+          (node.public_url || node.base_url ? " · public " + esc(node.public_url || node.base_url) : "") +
+          (node.local_ok === true ? " · local ok" : node.local_ok === false ? " · local down" : "") +
+          (node.last_local_probe_at ? " · probe " + esc(String(node.last_local_probe_at)) : "") +
+          (node.last_switch_reason ? " · " + esc(node.last_switch_reason) : "") +
+          "</p>"
+        : "") +
       (node.errors && node.errors.length
         ? '<p class="small text-danger mb-2">' + esc(node.errors.join("; ")) + "</p>"
         : "") +

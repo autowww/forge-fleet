@@ -38,7 +38,7 @@ Feature docs (details beyond this table): [CONTAINER-TEMPLATES.md](../build-201/
 | POST | `/v1/mesh/benchmarks/run` | admin | Body `{"suite":"hardware"}` or `{"suite":"market_studio","profile":"standard"}`. Starts that suite on this host and every peer. |
 | POST | `/v1/host/profile/fmsbench/cleanup` | admin | Remove Market Studio containers, volumes, the runner image, and work files. Result JSON is kept. |
 | GET | `/v1/host/link-probe` | `read:links` | Fixed 1 MiB body for throughput probes (`Cache-Control: no-store`). |
-| GET | `/v1/mesh/links` | `read:links` | Peer RTT/throughput samples (1h/24h stats). |
+| GET | `/v1/mesh/links` | `read:links` | Peer RTT/throughput samples (1h/24h stats), plus active path, local/public URLs, and last local probe. |
 | POST | `/v1/mesh/offload/advise` | `mesh:advise` | Rank local vs peers for CPU+transfer workload (`cpu_seconds`, `transfer_mb`, `service_id`). |
 | GET | `/v1/services/{id}/vision` | `read:profile` | Primary/secondary vision for a service id under `etc/services/`. |
 | GET | `/v1/admin/security/events` | admin | Recent guard events (`period_sec`). |
@@ -72,8 +72,8 @@ Feature docs (details beyond this table): [CONTAINER-TEMPLATES.md](../build-201/
 | POST | `/v1/admin/forge-market-studio-rollout` | bearer | Queue Forge Market Studio rollout (schema migrate gate, backup verify). |
 | GET | `/v1/admin/forge-market-studio-rollout-log` | bearer | Tail Market Studio rollout log. |
 | GET | `/v1/admin/forge-market-studio-rollout-contract` | bearer | Rollout contract JSON (steps, env, paths). |
-| GET | `/v1/admin/forge-market-env` | bearer | Allowlisted keys in the Fleet user's `forge-market-granite.env`: set or not, an 8-character sha256 fingerprint, and the value for non-secret keys. Never returns the broker token. |
-| POST | `/v1/admin/forge-market-env` | bearer | `{"set": {KEY: value}, "unset": [KEY]}` for `FORGE_ECOSYSTEM_BROKER_URL` (https only), `FORGE_ECOSYSTEM_BROKER_TOKEN` (`fme_…`), `FORGE_ECOSYSTEM_SOURCE` (`auto`/`broker`/`git`). Other keys → 400 `key_not_allowed`; bad values → 400 `invalid_value`. Writes the file as 0600 and keeps its other lines. Takes effect on the next Market Studio rollout, which passes the keys into the app container. |
+| GET | `/v1/admin/forge-market-env` | bearer | Allowlisted keys in the Fleet user's `forge-market-granite.env`: set or not, an 8-character sha256 fingerprint, and the value for non-secret keys. Never returns the broker token or the cold data token. |
+| POST | `/v1/admin/forge-market-env` | bearer | `{"set": {KEY: value}, "unset": [KEY]}` for `FORGE_ECOSYSTEM_BROKER_URL` (https only), `FORGE_ECOSYSTEM_BROKER_TOKEN` (`fme_…`), `FORGE_ECOSYSTEM_SOURCE` (`auto`/`broker`/`git`), `FORGE_COLD_BASE_URL` (https only), `FORGE_COLD_SPACE_ID`, and `FORGE_COLD_DATA_TOKEN`. Other keys → 400 `key_not_allowed`; bad values → 400 `invalid_value`. Writes the file as 0600 and keeps its other lines. Takes effect on the next Market Studio rollout, which passes the keys into the app container. |
 | POST | `/v1/admin/forge-market-rollout-slot/release` | bearer | Emergency release of Market rollout serialization slot. |
 | PUT | `/v1/admin/forge-market-source-overlay` | bearer | Gzip source overlay tarball for Market Studio dev/prod trees. |
 | POST | `/v1/admin/forge-market-pattern-rollups-backfill` | bearer | Queue pattern cell rollups backfill job. |
@@ -91,9 +91,12 @@ Feature docs (details beyond this table): [CONTAINER-TEMPLATES.md](../build-201/
 | GET | `/v1/presence` | bearer | Presence matrix: rows are nodes, columns are announced purposes. Local last-state rows plus gzip aggregates from non-main peers. |
 | POST | `/v1/presence/heartbeat` | bearer | One local instance announcement (`id`, `k` kind, `p` purpose, `s` status, `a` auth). Products call this on `127.0.0.1` only. |
 | POST | `/v1/presence/aggregate` | bearer | Gzipped JSON of one node's current local table. Main node stores it as that node's row. A node refuses an aggregate that names itself. |
-| GET | `/v1/mesh/capacity` | bearer | Local capacity + cached fetch from each `remote-peers` entry (~20s TTL). |
-| GET | `/v1/remote-peers` | bearer | List configured remote Fleet peers (no secrets). |
-| PUT | `/v1/remote-peers/{id}` | bearer | Create/update peer (`label`, `base_url`, `bearer_token`). |
+| GET | `/v1/mesh/capacity` | bearer | Local capacity + cached fetch from each `remote-peers` entry (~20s TTL). Peer rows include active path and last local probe. |
+| GET | `/v1/route-table` | bearer | Node routing table: `mode` (`auto` / `local` / `public`), self URLs, and per-peer path state. |
+| PUT | `/v1/route-table` | bearer | Update `mode`, `probe_interval_s`, `local_timeout_s`, and `self.local_url` / `self.public_url`. |
+| GET | `/v1/route-hints` | bearer | Opt-in handshake for products. Returns advertised origins and preferred paths. Never anonymous. Tokens are omitted. |
+| GET | `/v1/remote-peers` | bearer | List configured remote Fleet peers (no secrets). Includes optional `local_url`, `public_url` (alias of `base_url`), and current path. |
+| PUT | `/v1/remote-peers/{id}` | bearer | Create/update peer (`label`, `base_url`, optional `local_url`, `bearer_token`). `base_url` remains the public origin. |
 | DELETE | `/v1/remote-peers/{id}` | bearer | Remove peer from `etc/remote-peers.json`. |
 | POST | `/v1/remote-peers/{id}/probe` | bearer | `GET {peer}/v1/health` smoke test. |
 | GET | `/v1/remote-peers/{id}/snapshot` | bearer | Proxy to peer `GET /v1/admin/snapshot`. |

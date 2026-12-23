@@ -6397,6 +6397,125 @@
           }
         }
       }
+    },
+    "/v1/route-table": {
+      "get": {
+        "tags": [
+          "v1"
+        ],
+        "summary": "GET /v1/route-table",
+        "operationId": "getV1RouteTable",
+        "description": "GET /v1/route-table. Operator narrative: `docs/reference/01-http-api-reference.md`.",
+        "responses": {
+          "200": {
+            "description": "Success payload (see handbook for fields).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FleetJsonSuccess"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorJson"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ]
+      },
+      "put": {
+        "tags": [
+          "v1"
+        ],
+        "summary": "PUT /v1/route-table",
+        "operationId": "putV1RouteTable",
+        "description": "PUT /v1/route-table. Operator narrative: `docs/reference/01-http-api-reference.md`.",
+        "responses": {
+          "200": {
+            "description": "Success payload (see handbook for fields).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FleetJsonSuccess"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorJson"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "requestBody": {
+          "required": false,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/FleetJsonSuccess"
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/route-hints": {
+      "get": {
+        "tags": [
+          "v1"
+        ],
+        "summary": "GET /v1/route-hints",
+        "operationId": "getV1RouteHints",
+        "description": "GET /v1/route-hints. Operator narrative: `docs/reference/01-http-api-reference.md`.",
+        "responses": {
+          "200": {
+            "description": "Success payload (see handbook for fields).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FleetJsonSuccess"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorJson"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ]
+      }
     }
   }
 }
