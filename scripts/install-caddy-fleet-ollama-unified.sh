@@ -196,6 +196,11 @@ write_unified_caddyfile() {
       printf '	}\n'
       printf '\n'
     fi
+    printf '	# Market Studio gateway — preserve client user bearer/cookie (no Fleet bearer injection)\n'
+    printf '	handle /v1/app-gateways/market-studio* {\n'
+    _emit_fleet_upstream_no_inject "$fleet_host" "$fleet_port"
+    printf '	}\n'
+    printf '\n'
     printf '	# Forge Fleet — remaining routes (/v1/jobs, app-gateways, …)\n'
     printf '	handle {\n'
     _emit_fleet_upstream "$fleet_host" "$fleet_port" "$esc_f" "$fleet_bearer"
