@@ -593,7 +593,8 @@ class FleetHandler(BaseHTTPRequestHandler):
             self._send_raw_with_headers(code, body, headers)
             return
         if path == "/_forge_auth/complete":
-            code, headers, body = market_studio_login.sign_in_complete_page()
+            page_nonce = (query.get("nonce") or [""])[0].strip()
+            code, headers, body = market_studio_login.sign_in_complete_page(page_nonce)
             self._send_raw_with_headers(code, body, headers)
             return
         ticket = (query.get("ticket") or [""])[0].strip()

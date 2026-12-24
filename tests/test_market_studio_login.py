@@ -35,7 +35,7 @@ def test_sign_in_complete_page_is_html() -> None:
     assert b"close this tab" in body.lower()
 
 
-def test_finish_redirects_to_complete_page(monkeypatch) -> None:
+def test_finish_redirects_to_complete_with_nonce(monkeypatch) -> None:
     def fake_issue(_email: str, _nonce: str, _machine: str) -> dict:
         return {"ok": True, "token": "user-tok", "email": "a@b.co", "role": "reader"}
 
@@ -44,9 +44,9 @@ def test_finish_redirects_to_complete_page(monkeypatch) -> None:
 
     monkeypatch.setattr(market_studio_login, "_issue_market_session", fake_issue)
     monkeypatch.setattr(market_studio_login, "_redeem", fake_redeem)
-    code, headers, _body = market_studio_login.finish_login("t1", {}, "machine", nonce="")
+    code, headers, _body = market_studio_login.finish_login("t1", {}, "machine", nonce="n-1")
     assert code == 302
-    assert headers["Location"] == "/_forge_auth/complete"
+    assert headers["Location"] == "/_forge_auth/complete?nonce=n-1"
 
 
 def test_proxy_skips_machine_bearer_for_anonymous_market_api(monkeypatch) -> None:

@@ -128,6 +128,8 @@ def finish_login(
         return 502, {"Content-Type": "application/json"}, b'{"ok":false,"error":"market_session_failed"}\n'
     # Laptop studio polls login/result; gateway root is API-only (studio_ui_not_hosted).
     location = "/_forge_auth/complete"
+    if nonce:
+        location = f"{location}?{urllib.parse.urlencode({'nonce': nonce})}"
     out = {
         "Location": location,
         "Set-Cookie": f"{COOKIE_TOKEN}={token}; Path=/; HttpOnly; Secure; SameSite=Lax; Max-Age=43200",
@@ -136,8 +138,9 @@ def finish_login(
     return 302, out, b"signed-in"
 
 
-def sign_in_complete_page() -> tuple[int, dict[str, str], bytes]:
+def sign_in_complete_page(nonce: str = "") -> tuple[int, dict[str, str], bytes]:
     """Tell browser / Electron login windows to return to the local Market Studio shell."""
+    nonce_js = json.dumps((nonce or "").strip())
     html = (
         "<!DOCTYPE html><html lang=\"en\"><head><meta charset=\"utf-8\"/>"
         "<meta name=\"viewport\" content=\"width=device-width, initial-scale=1\"/>"
@@ -151,7 +154,12 @@ def sign_in_complete_page() -> tuple[int, dict[str, str], bytes]:
         "and switch back to Market Studio.</p>"
         "<p style=\"opacity:.75;font-size:.92rem\">This page only confirms sign-in. "
         "The studio UI runs locally (for example <code>http://127.0.0.1:9792</code>), not on this gateway URL.</p>"
-        "<script>try{window.close();}catch(e){}</script>"
+        "<script>(function(){"
+        f"var nonce={nonce_js};"
+        "var msg={type:'forge-market-login-finished',nonce:nonce};"
+        "if(window.opener&&!window.opener.closed){try{window.opener.postMessage(msg,'*');}catch(e){}}"
+        "try{window.close();}catch(e){}"
+        "})();</script>"
         "</body></html>"
     )
     return 200, {"Content-Type": "text/html; charset=utf-8", "Cache-Control": "no-store"}, html.encode("utf-8")
