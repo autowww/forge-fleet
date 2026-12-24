@@ -16,7 +16,9 @@ def test_start_sets_nonce_cookie() -> None:
     code, headers, _body = market_studio_login.start_redirect("nonce-1")
     assert code == 302
     assert "login.forgedc.net/api/auth/oidc/start" in headers["Location"]
-    assert "granite.forgedc.net" in headers["Location"]
+    loc = headers["Location"]
+    assert "_forge_auth%2Ffinish" in loc or "_forge_auth/finish" in loc
+    assert "nonce%3Dnonce-1" in loc or "nonce=nonce-1" in loc
     assert "fms_login_nonce=nonce-1" in headers["Set-Cookie"]
 
 
@@ -24,6 +26,27 @@ def test_finish_rejects_missing_ticket() -> None:
     code, _headers, body = market_studio_login.finish_login("", {}, "machine")
     assert code == 400
     assert b"missing_ticket" in body
+
+
+def test_sign_in_complete_page_is_html() -> None:
+    code, headers, body = market_studio_login.sign_in_complete_page()
+    assert code == 200
+    assert "text/html" in headers["Content-Type"]
+    assert b"close this tab" in body.lower()
+
+
+def test_finish_redirects_to_complete_when_nonce(monkeypatch) -> None:
+    def fake_issue(_email: str, _nonce: str, _machine: str) -> dict:
+        return {"ok": True, "token": "user-tok", "email": "a@b.co", "role": "reader"}
+
+    def fake_redeem(_ticket: str) -> dict:
+        return {"ok": True, "email": "a@b.co"}
+
+    monkeypatch.setattr(market_studio_login, "_issue_market_session", fake_issue)
+    monkeypatch.setattr(market_studio_login, "_redeem", fake_redeem)
+    code, headers, _body = market_studio_login.finish_login("t1", {}, "machine", nonce="n-1")
+    assert code == 302
+    assert headers["Location"] == "/_forge_auth/complete"
 
 
 def test_proxy_skips_machine_bearer_for_anonymous_market_api(monkeypatch) -> None:

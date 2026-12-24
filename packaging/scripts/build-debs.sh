@@ -40,7 +40,9 @@ stage_common_code() {
     register-market-studio-env-gateway.sh \
     register-market-studio-edge-cache.sh \
     register-market-studio-gateway.sh \
-    register-market-studio-dev-gateway.sh; do
+    register-market-studio-dev-gateway.sh \
+    install-caddy-fleet-ollama-unified.sh \
+    update-fleet-unified-caddy.sh; do
     if [[ -f "${ROOT}/scripts/${rollout_script}" ]]; then
       install -m0755 "${ROOT}/scripts/${rollout_script}" "$dest_lib/scripts/${rollout_script}"
     fi

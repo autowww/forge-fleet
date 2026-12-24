@@ -59,7 +59,8 @@ def market_user_credential(headers: Any) -> str:
 
 
 def start_redirect(nonce: str) -> tuple[int, dict[str, str], bytes]:
-    return_to = urllib.parse.quote(PUBLIC_ORIGIN, safe="")
+    finish = f"{PUBLIC_ORIGIN}/_forge_auth/finish?{urllib.parse.urlencode({'nonce': nonce})}"
+    return_to = urllib.parse.quote(finish, safe="")
     location = f"{LOGIN_ORIGIN}/api/auth/oidc/start?return_to={return_to}"
     headers = {
         "Location": location,
@@ -105,7 +106,13 @@ def _issue_market_session(email: str, nonce: str, machine_token: str) -> dict[st
     return payload if isinstance(payload, dict) else {"ok": False, "error": "market_session_failed"}
 
 
-def finish_login(ticket: str, headers: Any, machine_token: str) -> tuple[int, dict[str, str], bytes]:
+def finish_login(
+    ticket: str,
+    headers: Any,
+    machine_token: str,
+    *,
+    nonce: str = "",
+) -> tuple[int, dict[str, str], bytes]:
     if not ticket:
         return 400, {"Content-Type": "application/json"}, b'{"ok":false,"error":"missing_ticket"}\n'
     redeemed = _redeem(ticket)
@@ -114,14 +121,37 @@ def finish_login(ticket: str, headers: Any, machine_token: str) -> tuple[int, di
         return 401, {"Content-Type": "application/json"}, b'{"ok":false,"error":"ticket_rejected"}\n'
     if not machine_token:
         return 503, {"Content-Type": "application/json"}, b'{"ok":false,"error":"market_token_missing"}\n'
-    nonce = cookie_value(headers, COOKIE_NONCE)
+    nonce = (nonce or "").strip() or cookie_value(headers, COOKIE_NONCE)
     issued = _issue_market_session(email, nonce, machine_token)
     token = str(issued.get("token") or "")
     if not issued.get("ok") or not token:
         return 502, {"Content-Type": "application/json"}, b'{"ok":false,"error":"market_session_failed"}\n'
+    # Laptop studio polls login/result; the public gateway serves API only (studio_ui_not_hosted).
+    location = "/_forge_auth/complete" if nonce else "/v1/app-gateways/market-studio/"
     out = {
-        "Location": "/v1/app-gateways/market-studio/",
+        "Location": location,
         "Set-Cookie": f"{COOKIE_TOKEN}={token}; Path=/; HttpOnly; Secure; SameSite=Lax; Max-Age=43200",
         "Content-Type": "text/plain; charset=utf-8",
     }
     return 302, out, b"signed-in"
+
+
+def sign_in_complete_page() -> tuple[int, dict[str, str], bytes]:
+    """Tell browser / Electron login windows to return to the local Market Studio shell."""
+    html = (
+        "<!DOCTYPE html><html lang=\"en\"><head><meta charset=\"utf-8\"/>"
+        "<meta name=\"viewport\" content=\"width=device-width, initial-scale=1\"/>"
+        "<title>Market Studio — signed in</title>"
+        "<style>body{font-family:system-ui,sans-serif;max-width:32rem;margin:3rem auto;padding:0 1.25rem;"
+        "line-height:1.5;color:#1f2328}h1{font-size:1.35rem}</style></head><body>"
+        "<h1>Signed in to Market Studio</h1>"
+        "<p>Google sign-in finished on Forge Fleet. Your Market Studio app on this computer "
+        "should continue automatically in a few seconds.</p>"
+        "<p>If you opened sign-in in a separate browser tab, you can <strong>close this tab</strong> "
+        "and switch back to Market Studio.</p>"
+        "<p style=\"opacity:.75;font-size:.92rem\">This page only confirms sign-in. "
+        "The studio UI runs locally (for example <code>http://127.0.0.1:9792</code>), not on this gateway URL.</p>"
+        "<script>try{window.close();}catch(e){}</script>"
+        "</body></html>"
+    )
+    return 200, {"Content-Type": "text/html; charset=utf-8", "Cache-Control": "no-store"}, html.encode("utf-8")

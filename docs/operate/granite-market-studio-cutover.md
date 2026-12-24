@@ -13,6 +13,21 @@ Deploy and migrate Forge Market Studio on Granite **without SSH file operations*
 
 Browser and desktop sign-in finish on `https://granite.forgedc.net/_forge_auth/finish`. Fleet redeems the `login.forgedc.net` ticket and asks Market to issue that user’s API token. The Market gateway forwards a user token to Market. Fleet-authenticated job calls still receive the injected machine bearer. Gateway registration and edge-cache updates stay Fleet-bearer only.
 
+After **forge-fleet v0.3.269+**, regenerate unified Caddy so `https://granite.forgedc.net/v1/app-gateways/market-studio/*` is proxied **without** injecting the Fleet admin bearer (otherwise every browser call appears as the machine operator). The unified installer is **not** only under `/usr/lib/forge-fleet` until a deb that ships `scripts/install-caddy-fleet-ollama-unified.sh` is installed; on Granite use the git checkout (default **`/home/administrator/forge-fleet`**, or **`edge.forge_fleet_checkout`** in operator UI settings). Run as the Fleet Linux user (**`administrator`**), not root from `/usr/lib/forge-fleet`:
+
+```bash
+cd /home/administrator/forge-fleet
+git pull --rebase
+set -a && source ~/.config/forge-fleet/forge-fleet.env && set +a
+export LAYOUT=user
+bash ./scripts/install-caddy-fleet-ollama-unified.sh --non-interactive
+systemctl --user restart forge-fleet-caddy.service
+```
+
+Do **not** use `sudo systemctl restart forge-fleet-caddy.service` unless **`LAYOUT=system`** installed `/etc/systemd/system/forge-fleet-caddy.service`. User layout creates **`~/.config/systemd/user/forge-fleet-caddy.service`** — restart with **`systemctl --user`**. If `systemctl --user` fails with “No medium found”, SSH in as **`administrator`** (session bus) or `sudo -u administrator -H bash -lc '… systemctl --user …'`.
+
+Loopback checks: `curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1:18766/v1/app-gateways/market-studio/api/tickers` should be **401** without credentials; reader `POST /api/ingest/run` should be **403**.
+
 ## Preferred operator path — Market Studio Settings
 
 1. Launch UI against Granite data plane (operator optional for migrate only):
