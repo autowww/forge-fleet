@@ -126,8 +126,8 @@ def finish_login(
     token = str(issued.get("token") or "")
     if not issued.get("ok") or not token:
         return 502, {"Content-Type": "application/json"}, b'{"ok":false,"error":"market_session_failed"}\n'
-    # Laptop studio polls login/result; the public gateway serves API only (studio_ui_not_hosted).
-    location = "/_forge_auth/complete" if nonce else "/v1/app-gateways/market-studio/"
+    # Laptop studio polls login/result; gateway root is API-only (studio_ui_not_hosted).
+    location = "/_forge_auth/complete"
     out = {
         "Location": location,
         "Set-Cookie": f"{COOKIE_TOKEN}={token}; Path=/; HttpOnly; Secure; SameSite=Lax; Max-Age=43200",

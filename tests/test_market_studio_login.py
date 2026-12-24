@@ -35,7 +35,7 @@ def test_sign_in_complete_page_is_html() -> None:
     assert b"close this tab" in body.lower()
 
 
-def test_finish_redirects_to_complete_when_nonce(monkeypatch) -> None:
+def test_finish_redirects_to_complete_page(monkeypatch) -> None:
     def fake_issue(_email: str, _nonce: str, _machine: str) -> dict:
         return {"ok": True, "token": "user-tok", "email": "a@b.co", "role": "reader"}
 
@@ -44,7 +44,7 @@ def test_finish_redirects_to_complete_when_nonce(monkeypatch) -> None:
 
     monkeypatch.setattr(market_studio_login, "_issue_market_session", fake_issue)
     monkeypatch.setattr(market_studio_login, "_redeem", fake_redeem)
-    code, headers, _body = market_studio_login.finish_login("t1", {}, "machine", nonce="n-1")
+    code, headers, _body = market_studio_login.finish_login("t1", {}, "machine", nonce="")
     assert code == 302
     assert headers["Location"] == "/_forge_auth/complete"
 
