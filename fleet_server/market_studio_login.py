@@ -4,9 +4,11 @@ from __future__ import annotations
 
 import json
 import os
+import time
 import urllib.error
 import urllib.parse
 import urllib.request
+from pathlib import Path
 from typing import Any
 
 LOGIN_ORIGIN = "https://login.forgedc.net"
@@ -106,12 +108,91 @@ def _issue_market_session(email: str, nonce: str, machine_token: str) -> dict[st
     return payload if isinstance(payload, dict) else {"ok": False, "error": "market_session_failed"}
 
 
+_HANDOFF_TTL_SEC = 300
+
+
+def _handoff_path(data_dir: Path) -> Path:
+    return data_dir / "etc" / "market-login-handoff.json"
+
+
+def store_login_handoff(data_dir: Path, nonce: str, issued: dict[str, str]) -> None:
+    """One-time laptop pickup when market-app pending file did not get the nonce."""
+    cleaned = (nonce or "").strip()
+    token = str(issued.get("token") or "").strip()
+    if not cleaned or not token:
+        return
+    path = _handoff_path(data_dir)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    now = time.time()
+    payload: dict[str, Any] = {}
+    if path.is_file():
+        try:
+            loaded = json.loads(path.read_text(encoding="utf-8"))
+            if isinstance(loaded, dict):
+                payload = loaded
+        except (OSError, json.JSONDecodeError):
+            payload = {}
+    payload = {key: row for key, row in payload.items() if float((row or {}).get("exp") or 0) > now}
+    payload[cleaned] = {
+        "exp": now + _HANDOFF_TTL_SEC,
+        "token": token,
+        "email": str(issued.get("email") or ""),
+        "role": str(issued.get("role") or "reader"),
+    }
+    tmp = path.with_suffix(".tmp")
+    tmp.write_text(json.dumps(payload), encoding="utf-8")
+    tmp.replace(path)
+    try:
+        path.chmod(0o600)
+    except OSError:
+        pass
+
+
+def take_login_handoff(data_dir: Path, nonce: str) -> dict[str, Any] | None:
+    cleaned = (nonce or "").strip()
+    if not cleaned:
+        return None
+    path = _handoff_path(data_dir)
+    if not path.is_file():
+        return None
+    now = time.time()
+    try:
+        payload = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError):
+        return None
+    if not isinstance(payload, dict):
+        return None
+    row = payload.get(cleaned)
+    if not isinstance(row, dict) or float(row.get("exp") or 0) < now:
+        return None
+    token = str(row.get("token") or "").strip()
+    if not token:
+        return None
+    payload.pop(cleaned, None)
+    path.write_text(json.dumps(payload), encoding="utf-8")
+    return {
+        "ok": True,
+        "pending": False,
+        "token": token,
+        "email": str(row.get("email") or ""),
+        "role": str(row.get("role") or "reader"),
+    }
+
+
+def login_handoff_http(data_dir: Path, nonce: str) -> tuple[int, dict[str, str], bytes]:
+    row = take_login_handoff(data_dir, nonce)
+    if row is None:
+        return 404, {"Content-Type": "application/json"}, b'{"ok":false,"error":"login_expired"}\n'
+    return 200, {"Content-Type": "application/json"}, (json.dumps(row) + "\n").encode("utf-8")
+
+
 def finish_login(
     ticket: str,
     headers: Any,
     machine_token: str,
     *,
     nonce: str = "",
+    data_dir: Path | None = None,
 ) -> tuple[int, dict[str, str], bytes]:
     if not ticket:
         return 400, {"Content-Type": "application/json"}, b'{"ok":false,"error":"missing_ticket"}\n'
@@ -126,6 +207,8 @@ def finish_login(
     token = str(issued.get("token") or "")
     if not issued.get("ok") or not token:
         return 502, {"Content-Type": "application/json"}, b'{"ok":false,"error":"market_session_failed"}\n'
+    if nonce and data_dir is not None:
+        store_login_handoff(data_dir, nonce, issued)
     # Laptop studio polls login/result; gateway root is API-only (studio_ui_not_hosted).
     location = "/_forge_auth/complete"
     if nonce:

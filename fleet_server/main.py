@@ -592,14 +592,19 @@ class FleetHandler(BaseHTTPRequestHandler):
             code, headers, body = market_studio_login.start_redirect(nonce)
             self._send_raw_with_headers(code, body, headers)
             return
+        data_dir = self._data_dir()
         if path == "/_forge_auth/complete":
             page_nonce = (query.get("nonce") or [""])[0].strip()
             code, headers, body = market_studio_login.sign_in_complete_page(page_nonce)
             self._send_raw_with_headers(code, body, headers)
             return
+        if path == "/_forge_auth/handoff":
+            handoff_nonce = (query.get("nonce") or [""])[0].strip()
+            code, headers, body = market_studio_login.login_handoff_http(data_dir, handoff_nonce)
+            self._send_raw_with_headers(code, body, headers)
+            return
         ticket = (query.get("ticket") or [""])[0].strip()
         kind = fleet_admin_login.finish_kind(self.headers)
-        data_dir = self._data_dir()
         if kind == "step":
             code, headers, body = fleet_admin_login.finish_step_up(
                 data_dir, Path(self.server.db_path), ticket, self.headers
@@ -612,9 +617,11 @@ class FleetHandler(BaseHTTPRequestHandler):
             return
         rec = app_gateway.load_gateway(data_dir, "market-studio") or {}
         machine = str(rec.get("upstream_bearer") or "").strip()
-        login_nonce = (query.get("nonce") or [""])[0].strip()
+        login_nonce = (query.get("nonce") or [""])[0].strip() or market_studio_login.cookie_value(
+            self.headers, market_studio_login.COOKIE_NONCE
+        )
         code, headers, body = market_studio_login.finish_login(
-            ticket, self.headers, machine, nonce=login_nonce
+            ticket, self.headers, machine, nonce=login_nonce, data_dir=data_dir
         )
         self._send_raw_with_headers(code, body, headers)
 
@@ -930,7 +937,13 @@ class FleetHandler(BaseHTTPRequestHandler):
 
     def do_GET(self) -> None:
         path = urlparse(self.path).path
-        if path in {"/_forge_auth/start", "/_forge_auth/finish", "/_forge_auth/complete", "/_forge_auth/admin/start"}:
+        if path in {
+            "/_forge_auth/start",
+            "/_forge_auth/finish",
+            "/_forge_auth/complete",
+            "/_forge_auth/handoff",
+            "/_forge_auth/admin/start",
+        }:
             self._handle_market_auth(path)
             return
         if path == "/admin":

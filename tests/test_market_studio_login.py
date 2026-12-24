@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from pathlib import Path
+
 from fleet_server import app_gateway, market_studio_login
 from fleet_server.request_guard import evaluate
 
@@ -33,6 +35,34 @@ def test_sign_in_complete_page_is_html() -> None:
     assert code == 200
     assert "text/html" in headers["Content-Type"]
     assert b"close this tab" in body.lower()
+
+
+def test_login_handoff_store_and_take(tmp_path: Path) -> None:
+    market_studio_login.store_login_handoff(
+        tmp_path,
+        "nonce-a",
+        {"token": "tok-1", "email": "u@example.com", "role": "reader"},
+    )
+    code, _headers, body = market_studio_login.login_handoff_http(tmp_path, "nonce-a")
+    assert code == 200
+    assert b"tok-1" in body
+    miss_code, _miss_headers, _miss_body = market_studio_login.login_handoff_http(tmp_path, "nonce-a")
+    assert miss_code == 404
+
+
+def test_finish_stores_handoff(tmp_path: Path, monkeypatch) -> None:
+    def fake_issue(_email: str, _nonce: str, _machine: str) -> dict:
+        return {"ok": True, "token": "user-tok", "email": "a@b.co", "role": "reader"}
+
+    def fake_redeem(_ticket: str) -> dict:
+        return {"ok": True, "email": "a@b.co"}
+
+    monkeypatch.setattr(market_studio_login, "_issue_market_session", fake_issue)
+    monkeypatch.setattr(market_studio_login, "_redeem", fake_redeem)
+    market_studio_login.finish_login("t1", {}, "machine", nonce="n-handoff", data_dir=tmp_path)
+    row = market_studio_login.take_login_handoff(tmp_path, "n-handoff")
+    assert row is not None
+    assert row.get("token") == "user-tok"
 
 
 def test_finish_redirects_to_complete_with_nonce(monkeypatch) -> None:
