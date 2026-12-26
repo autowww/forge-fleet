@@ -176,8 +176,11 @@ def save_gateway(data_dir: Path, record: dict[str, Any]) -> dict[str, Any]:
     upstream_bearer = str(record.get("upstream_bearer") or "").strip()
     if not upstream_bearer:
         upstream_bearer = str(existing.get("upstream_bearer") or "").strip()
-    if compose_root_raw and env_name:
-        upstream_bearer = read_dotenv_value(Path(compose_root_raw).expanduser() / ".env", env_name) or upstream_bearer
+    compose_path = Path(compose_root_raw).expanduser() if compose_root_raw else None
+    if compose_path is not None and env_name:
+        upstream_bearer = read_dotenv_value(compose_path / ".env", env_name) or upstream_bearer
+    if compose_path is not None and env_name and upstream_bearer:
+        upsert_dotenv(compose_path / ".env", env_name, upstream_bearer)
     payload = {
         "service_id": sid,
         "upstream": upstream,

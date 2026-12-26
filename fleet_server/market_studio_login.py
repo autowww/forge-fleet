@@ -14,6 +14,14 @@ from typing import Any
 LOGIN_ORIGIN = "https://login.forgedc.net"
 PUBLIC_ORIGIN = "https://granite.forgedc.net"
 MARKET_UPSTREAM = os.environ.get("FORGE_MARKET_STUDIO_UPSTREAM", "http://127.0.0.1:19792").rstrip("/")
+
+
+def _market_session_url() -> str:
+    """POST target for issuing a Google user API token after OIDC redeem."""
+    if os.environ.get("FORGE_MARKET_SESSION_DIRECT", "").strip().lower() in ("1", "true", "yes"):
+        return f"{MARKET_UPSTREAM}/api/auth/session"
+    fleet_port = str(os.environ.get("FLEET_LOCAL_PORT") or "18766").strip() or "18766"
+    return f"http://127.0.0.1:{fleet_port}/v1/app-gateways/market-studio/api/auth/session"
 COOKIE_TOKEN = "fms_user_token"
 COOKIE_NONCE = "fms_login_nonce"
 
@@ -117,7 +125,7 @@ def _redeem(ticket: str) -> dict[str, Any]:
 def _issue_market_session(email: str, nonce: str, machine_token: str) -> dict[str, Any]:
     body = json.dumps({"email": email, "nonce": nonce}).encode("utf-8")
     request = urllib.request.Request(
-        f"{MARKET_UPSTREAM}/api/auth/session",
+        _market_session_url(),
         data=body,
         headers={
             "Authorization": f"Bearer {machine_token}",
@@ -129,7 +137,19 @@ def _issue_market_session(email: str, nonce: str, machine_token: str) -> dict[st
     try:
         with urllib.request.urlopen(request, timeout=20) as resp:
             payload = json.loads(resp.read().decode("utf-8") or "{}")
-    except (urllib.error.URLError, urllib.error.HTTPError, TimeoutError, OSError, json.JSONDecodeError):
+    except urllib.error.HTTPError as exc:
+        detail = ""
+        try:
+            detail = exc.read().decode("utf-8", errors="replace")[:240]
+        except OSError:
+            detail = ""
+        return {
+            "ok": False,
+            "error": "market_session_failed",
+            "http_status": exc.code,
+            "detail": detail,
+        }
+    except (urllib.error.URLError, TimeoutError, OSError, json.JSONDecodeError):
         return {"ok": False, "error": "market_session_failed"}
     return payload if isinstance(payload, dict) else {"ok": False, "error": "market_session_failed"}
 
@@ -227,12 +247,35 @@ def finish_login(
     if not redeemed.get("ok") or "@" not in email:
         return 401, {"Content-Type": "application/json"}, b'{"ok":false,"error":"ticket_rejected"}\n'
     if not machine_token:
-        return 503, {"Content-Type": "application/json"}, b'{"ok":false,"error":"market_token_missing"}\n'
+        detail = (
+            "Market Studio gateway has no machine API token (upstream_bearer). "
+            "On Granite run register-market-studio-env-gateway.sh or "
+            "PUT /v1/app-gateways/market-studio with compose_root + app_bearer_env."
+        )
+        return (
+            503,
+            {"Content-Type": "text/html; charset=utf-8"},
+            (
+                "<!DOCTYPE html><html><body style='font-family:system-ui;padding:1.5rem;max-width:40rem'>"
+                "<h1>Sign-in blocked</h1>"
+                f"<p>{detail}</p>"
+                "</body></html>"
+            ).encode("utf-8"),
+        )
     nonce = (nonce or "").strip() or cookie_value(headers, COOKIE_NONCE)
     issued = _issue_market_session(email, nonce, machine_token)
     token = str(issued.get("token") or "")
     if not issued.get("ok") or not token:
-        return 502, {"Content-Type": "application/json"}, b'{"ok":false,"error":"market_session_failed"}\n'
+        hint = str(issued.get("detail") or issued.get("error") or "market_session_failed")[:400]
+        status = int(issued.get("http_status") or 0)
+        if status == 401:
+            hint = (
+                "Market rejected the gateway machine token (401). "
+                "Re-register the app gateway and recreate market-app so FORGE_MARKET_STUDIO_API_TOKEN matches. "
+                f"{hint}"
+            )
+        body = json.dumps({"ok": False, "error": "market_session_failed", "detail": hint})
+        return 502, {"Content-Type": "application/json"}, (body + "\n").encode("utf-8")
     if nonce and data_dir is not None:
         store_login_handoff(data_dir, nonce, issued)
     # Laptop studio polls login/result; gateway root is API-only (studio_ui_not_hosted).
