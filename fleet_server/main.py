@@ -549,8 +549,20 @@ class FleetHandler(BaseHTTPRequestHandler):
                     forward_client_auth = False
                     inject_upstream_bearer = True
                 elif market_studio_login.market_user_credential(self.headers):
-                    forward_client_auth = True
-                    inject_upstream_bearer = False
+                    inbound = market_studio_login.bearer_value(self.headers)
+                    has_user_cookie = bool(
+                        market_studio_login.cookie_value(self.headers, market_studio_login.COOKIE_TOKEN)
+                    )
+                    fleet_expected = str(getattr(self.server, "expected_token", "") or "").strip()
+                    # Workstation bootstrap and operators often send a Fleet admin bearer that is not
+                    # the Market Studio user session token — inject the gateway machine bearer instead
+                    # of forwarding the wrong Authorization to Granite.
+                    if inbound and not has_user_cookie and fleet_expected and inbound != fleet_expected:
+                        forward_client_auth = False
+                        inject_upstream_bearer = True
+                    else:
+                        forward_client_auth = True
+                        inject_upstream_bearer = False
                 else:
                     forward_client_auth = False
                     inject_upstream_bearer = False
