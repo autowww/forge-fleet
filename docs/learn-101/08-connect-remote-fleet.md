@@ -85,7 +85,11 @@ Each Fleet node stores **Settings… → Routing** in `etc/route-table.json`:
 
 Enter this node's own local and public URLs on the same tab so opt-in products can read them from `GET /v1/route-hints`. Cluster and Capacity show the active path, both URLs, and the last local probe.
 
-**Test local network** (Settings → Routing) probes from **this Fleet node** (not the browser). Peers without `local_url` stay **PUBLIC** in Auto — the report marks them **not configured** until you add a LAN Caddy origin on the peer record.
+**Test local network** (Settings → Routing) probes from **this Fleet node** (not the browser). Peers without `local_url` stay **PUBLIC** in Auto — the report marks them **not configured** until you add a LAN Caddy origin on the peer record (typically `http://<lan-ip>:18767` with unified Caddy on the peer).
+
+On Granite, unified Caddy may serve `/admin/` to loopback only. To open the dashboard on LAN without a tunnel, set **`FLEET_CADDY_ADMIN_ALLOW_CIDRS=192.168.50.0/24`** when regenerating the Caddyfile (`install-caddy-fleet-ollama-unified.sh`), or use **`http://127.0.0.1:18767/admin/`** over SSH port-forward.
+
+Regression check: `scripts/granite-local-network-playwright.sh` (Playwright against LAN admin + Routing network test).
 
 Anonymous `GET /v1/health` stays minimal and does not publish local URLs.
 
