@@ -53,8 +53,10 @@ echo
 echo "--- on-disk kitchensink (needed for /admin/ks/css) ---"
 for row in \
   "checkout|$FLEET_SRC/kitchensink/css/forge-theme.css" \
+  "checkout|$FLEET_SRC/kitchensink/css/forge-light-theme.css" \
   "checkout|$FLEET_SRC/kitchensink/css/forge-fleet-admin.css" \
   "user install|$FLEET_USER_DEST/kitchensink/css/forge-theme.css" \
+  "user install|$FLEET_USER_DEST/kitchensink/css/forge-light-theme.css" \
   "user install|$FLEET_USER_DEST/kitchensink/css/forge-fleet-admin.css"; do
   label="${row%%|*}"
   path="${row#*|}"
@@ -91,6 +93,7 @@ check_url() {
 BASE="http://${HOST}:${PORT}"
 check_url "admin HTML" "$BASE/admin/"
 check_url "forge-theme.css" "$BASE/admin/ks/css/forge-theme.css"
+check_url "forge-light-theme.css" "$BASE/admin/ks/css/forge-light-theme.css"
 check_url "forge-fleet-admin.css" "$BASE/admin/ks/css/forge-fleet-admin.css"
 
 echo "--- Bootstrap CDN (browser loads this from the internet) ---"
