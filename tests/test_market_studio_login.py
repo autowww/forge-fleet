@@ -106,6 +106,42 @@ def test_proxy_skips_machine_bearer_for_anonymous_market_api(monkeypatch) -> Non
     assert "Authorization" not in seen
 
 
+def test_market_gateway_proxy_auth_forwards_google_user_bearer() -> None:
+    from fleet_server import market_studio_login
+
+    forward, inject = market_studio_login.market_gateway_proxy_auth(
+        fleet_bearer_matched=False,
+        headers={"Authorization": "Bearer google-user-session"},
+        fleet_expected="fleet-admin-secret",
+    )
+    assert forward is True
+    assert inject is False
+
+
+def test_market_gateway_proxy_auth_injects_when_fleet_admin_bearer_without_cookie() -> None:
+    from fleet_server import market_studio_login
+
+    forward, inject = market_studio_login.market_gateway_proxy_auth(
+        fleet_bearer_matched=False,
+        headers={"Authorization": "Bearer fleet-admin-secret"},
+        fleet_expected="fleet-admin-secret",
+    )
+    assert forward is False
+    assert inject is True
+
+
+def test_market_gateway_proxy_auth_fleet_matched_injects() -> None:
+    from fleet_server import market_studio_login
+
+    forward, inject = market_studio_login.market_gateway_proxy_auth(
+        fleet_bearer_matched=True,
+        headers={"Authorization": "Bearer fleet-admin-secret"},
+        fleet_expected="fleet-admin-secret",
+    )
+    assert forward is False
+    assert inject is True
+
+
 def test_proxy_forwards_user_token_instead_of_machine_bearer(monkeypatch) -> None:
     seen: dict[str, str] = {}
 

@@ -60,6 +60,32 @@ def market_user_credential(headers: Any) -> str:
     return bearer_value(headers) or cookie_value(headers, COOKIE_TOKEN)
 
 
+def market_gateway_proxy_auth(
+    *,
+    fleet_bearer_matched: bool,
+    headers: Any,
+    fleet_expected: str,
+) -> tuple[bool, bool]:
+    """Return ``(forward_client_auth, inject_upstream_bearer)`` for market-studio relay.
+
+    Thin-client Studio sends the Google user session in ``Authorization`` only
+    (``localStorage`` on loopback). Replacing any bearer that is not the Fleet
+    admin token with the gateway machine token breaks pipeline APIs when Granite
+  runs with ``FORGE_MARKET_GOOGLE_LOGIN``.
+    """
+    if fleet_bearer_matched:
+        return False, True
+    if not market_user_credential(headers):
+        return False, False
+    inbound = bearer_value(headers)
+    has_user_cookie = bool(cookie_value(headers, COOKIE_TOKEN))
+    fleet_exp = str(fleet_expected or "").strip()
+    # Workstation bootstrap may send the Fleet admin bearer without a user cookie — inject upstream machine auth.
+    if inbound and not has_user_cookie and fleet_exp and inbound == fleet_exp:
+        return False, True
+    return True, False
+
+
 def start_redirect(nonce: str) -> tuple[int, dict[str, str], bytes]:
     finish = f"{PUBLIC_ORIGIN}/_forge_auth/finish?{urllib.parse.urlencode({'nonce': nonce})}"
     return_to = urllib.parse.quote(finish, safe="")
