@@ -1,0 +1,108 @@
+/* Fleet admin console — Bootstrap/Fleet chrome, kit IA. */
+#fleet-console-nav .nav-link { white-space: nowrap; }
+#fleet-admin-tablist { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0, 0, 0, 0); }
+.fleet-console-metrics {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 0.75rem;
+  margin-bottom: 1rem;
+}
+.fleet-console-metric {
+  text-align: left;
+  border: 1px solid var(--bs-border-color);
+  border-radius: 0.7rem;
+  padding: 0.85rem 0.95rem;
+  background: var(--bs-body-bg);
+  color: inherit;
+}
+.fleet-console-metric:hover,
+.fleet-console-metric:focus-visible {
+  border-color: var(--bs-primary);
+}
+.fleet-console-metric .label { font-size: 0.8rem; color: var(--bs-secondary-color); }
+.fleet-console-metric .value { font-size: 1.55rem; font-weight: 650; letter-spacing: -0.03em; }
+.fleet-console-metric .hint { font-size: 0.78rem; }
+.fleet-console-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1.2fr) minmax(0, 1fr);
+  gap: 0.85rem;
+}
+.fleet-console-map {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(9.5rem, 1fr));
+  gap: 0.6rem;
+}
+.fleet-console-node {
+  border: 1px solid var(--bs-border-color);
+  border-radius: 0.6rem;
+  padding: 0.65rem 0.75rem;
+  background: var(--bs-body-bg);
+  text-align: left;
+  color: inherit;
+}
+.fleet-console-node.lost { border-color: var(--bs-warning); }
+.fleet-console-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 0.75rem;
+}
+.fleet-console-search {
+  min-width: 14rem;
+  max-width: 22rem;
+}
+.fleet-console-drawer {
+  border: 1px solid var(--bs-border-color);
+  border-radius: 0.6rem;
+  padding: 0.9rem 1rem;
+  margin-top: 0.85rem;
+}
+.fleet-console-unknown { color: var(--bs-warning); }
+.fleet-console-issue {
+  display: flex;
+  width: 100%;
+  text-align: left;
+  gap: 0.6rem;
+  align-items: flex-start;
+  border: 0;
+  border-bottom: 1px solid var(--bs-border-color);
+  background: transparent;
+  color: inherit;
+  padding: 0.65rem 0.15rem;
+}
+.fleet-console-issue:last-child { border-bottom: 0; }
+#fleet-console-search-panel {
+  position: absolute;
+  right: 0;
+  top: 2.4rem;
+  z-index: 20;
+  min-width: 18rem;
+  max-height: 20rem;
+  overflow: auto;
+}
+#fleet-admin-tab-content.fleet-console-legacy-host .tab-pane { display: none !important; }
+#fleet-admin-tab-content.fleet-console-legacy-host .tab-pane.fleet-console-legacy-show {
+  display: block !important;
+  opacity: 1 !important;
+}
+#fleet-tab-cluster.fleet-console-cluster-detail-only #fleet-cluster-ecosystem,
+#fleet-tab-cluster.fleet-console-cluster-detail-only #fleet-cluster-mesh-strip,
+#fleet-tab-cluster.fleet-console-cluster-detail-only #fleet-cluster-totals,
+#fleet-tab-cluster.fleet-console-cluster-detail-only #fleet-cluster-nodes,
+#fleet-tab-cluster.fleet-console-cluster-detail-only .card-body > .d-flex,
+#fleet-tab-cluster.fleet-console-cluster-detail-only .card-body > p.small {
+  display: none !important;
+}
+#fleet-admin-tab-content.fleet-console-jobs-processes #fleet-tab-jobs section.card:not(:nth-of-type(2)) {
+  display: none !important;
+}
+@media (max-width: 991px) {
+  .fleet-console-metrics,
+  .fleet-console-grid { grid-template-columns: 1fr 1fr; }
+}
+@media (max-width: 575px) {
+  .fleet-console-metrics,
+  .fleet-console-grid { grid-template-columns: 1fr; }
+}

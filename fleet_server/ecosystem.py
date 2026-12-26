@@ -113,6 +113,8 @@ def _svc_state(svc: dict[str, Any]) -> str:
     except (TypeError, ValueError):
         return "unknown"
     if total_i <= 0:
+        if st.get("last_error"):
+            return "error"
         return "registered"
     if running_i <= 0:
         return "stopped"
@@ -134,9 +136,20 @@ def _matches(comp: dict[str, Any], svc: dict[str, Any]) -> bool:
 
 def _placement(node: dict[str, Any], svc: dict[str, Any] | None, *, builtin: bool = False) -> dict[str, Any]:
     st = (svc or {}).get("status") if isinstance((svc or {}).get("status"), dict) else {}
-    state = "up" if builtin and node.get("ok") else ("down" if builtin else _svc_state(svc or {}))
-    if builtin and not node.get("ok"):
-        state = "down"
+    checks = node.get("checks") if isinstance(node.get("checks"), dict) else {}
+    cap_check = checks.get("capacity") if isinstance(checks.get("capacity"), dict) else {}
+    svc_check = checks.get("services") if isinstance(checks.get("services"), dict) else {}
+    if builtin:
+        if cap_check.get("unknown") or (not node.get("ok") and node.get("inventory_unknown")):
+            state = "unknown"
+        elif node.get("ok"):
+            state = "up"
+        else:
+            state = "down"
+    elif svc_check.get("unknown") or node.get("services") is None:
+        state = "unknown"
+    else:
+        state = _svc_state(svc or {})
     return {
         "node_label": node.get("label"),
         "node_id": node.get("node_id"),
@@ -161,6 +174,11 @@ def ecosystem_view(nodes: list[dict[str, Any]]) -> dict[str, Any]:
                 placements.append(_placement(node, None, builtin=True))
         else:
             for node in nodes:
+                checks = node.get("checks") if isinstance(node.get("checks"), dict) else {}
+                svc_check = checks.get("services") if isinstance(checks.get("services"), dict) else {}
+                if svc_check.get("unknown") or node.get("services") is None:
+                    placements.append(_placement(node, None))
+                    continue
                 for svc in node.get("services") or []:
                     if not isinstance(svc, dict) or not _matches(comp, svc):
                         continue
@@ -176,6 +194,12 @@ def ecosystem_view(nodes: list[dict[str, Any]]) -> dict[str, Any]:
             rollup = "partial"
         elif any(s == "error" for s in states):
             rollup = "error"
+        elif states and all(s == "unknown" for s in states):
+            rollup = "unknown"
+        elif any(s == "unknown" for s in states) and not any(
+            s in {"running", "up", "partial", "stopped", "error"} for s in states
+        ):
+            rollup = "unknown"
         else:
             rollup = states[0]
         components.append(

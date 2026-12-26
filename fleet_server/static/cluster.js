@@ -127,8 +127,11 @@
       var cpu = cap.cpu || {};
       var mem = cap.memory || {};
       var stats = node.container_stats || {};
-      var cnt = Array.isArray(stats.containers) ? stats.containers.length : 0;
-      var svcN = Array.isArray(node.services) ? node.services.length : 0;
+      var checks = node.checks || {};
+      var cntUnknown = (checks.containers && checks.containers.unknown) || stats.containers == null;
+      var svcUnknown = (checks.services && checks.services.unknown) || node.services == null;
+      var cnt = cntUnknown ? "Unknown" : Array.isArray(stats.containers) ? stats.containers.length : 0;
+      var svcN = svcUnknown ? "Unknown" : Array.isArray(node.services) ? node.services.length : 0;
       var badge = node.ok
         ? '<span class="badge text-bg-success">ok</span>'
         : '<span class="badge text-bg-danger" title="' + esc((node.errors || []).join("; ")) + '">degraded</span>';
@@ -167,7 +170,9 @@
     var containers = 0;
     var okNodes = 0;
     (nodes || []).forEach(function (node) {
-      if (!node.ok) return;
+      var checks = node.checks || {};
+      if (checks.capacity && checks.capacity.unknown && checks.containers && checks.containers.unknown) return;
+      if (!node.ok && node.inventory_unknown && !node.capacity) return;
       okNodes += 1;
       var cap = nodeCap(node);
       var cpu = cap.cpu || {};
@@ -282,7 +287,12 @@
         esc(sid) +
         '"></span></td></tr>';
     });
-    if (!svcRows) svcRows = '<tr><td colspan="5" class="text-body-secondary">No managed services</td></tr>';
+    if (!svcRows) {
+      var svcUnknown = (node.checks && node.checks.services && node.checks.services.unknown) || node.services == null;
+      svcRows = svcUnknown
+        ? '<tr><td colspan="5" class="text-warning">Unknown — managed services did not return</td></tr>'
+        : '<tr><td colspan="5" class="text-body-secondary">No managed services</td></tr>';
+    }
 
     var presenceRows = "";
     (node.presence || []).forEach(function (inst) {
@@ -308,7 +318,10 @@
       presenceRows = '<tr><td colspan="5" class="text-body-secondary">No presence announcements</td></tr>';
     }
 
-    var containers = (node.container_stats && node.container_stats.containers) || [];
+    var containersUnknown =
+      (node.checks && node.checks.containers && node.checks.containers.unknown) ||
+      (node.container_stats && node.container_stats.containers == null);
+    var containers = containersUnknown ? [] : (node.container_stats && node.container_stats.containers) || [];
     var cRows = "";
     containers.forEach(function (c) {
       var name = String(c.container_name || "");
@@ -333,7 +346,11 @@
         esc(c.pids != null ? String(c.pids) : "—") +
         "</td></tr>";
     });
-    if (!cRows) cRows = '<tr><td colspan="5" class="text-body-secondary">No running containers</td></tr>';
+    if (!cRows) {
+      cRows = containersUnknown
+        ? '<tr><td colspan="5" class="text-warning">Unknown — container inventory did not return</td></tr>'
+        : '<tr><td colspan="5" class="text-body-secondary">No running containers</td></tr>';
+    }
     var trunc =
       node.container_stats && node.container_stats.truncated
         ? '<p class="small text-warning mb-2">Container list truncated at 80 (reported ' +
@@ -961,9 +978,13 @@
     btn.addEventListener("shown.bs.tab", onTabShown);
     document.querySelectorAll("#fleet-admin-tablist .nav-link").forEach(function (link) {
       if (link === btn) return;
-      link.addEventListener("shown.bs.tab", onTabHidden);
+      link.addEventListener("shown.bs.tab", function () {
+        if (document.getElementById("fleet-console-root")) return;
+        onTabHidden();
+      });
     });
     if (pane.classList.contains("active") && pane.classList.contains("show")) onTabShown();
+    if (document.getElementById("fleet-console-root")) onTabShown();
     var ref = document.getElementById("fleet-cluster-refresh-btn");
     if (ref) {
       ref.addEventListener("click", function () {

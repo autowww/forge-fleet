@@ -1,6 +1,6 @@
 [project]
 name = "forge-fleet"
-version = "0.3.276"
+version = "0.3.277"
 description = "HTTP orchestrator for local Docker (and future remote) Docs Health / tasklet jobs"
 readme = "README.md"
 requires-python = ">=3.11"
@@ -26,6 +26,7 @@ packages = ["fleet_server"]
 fleet_server = [
     "static/*.html",
     "static/*.js",
+    "static/*.css",
     "static/gpu-logos/*.png",
     "migration_stubs/*.sh",
     "lifecycle_registry.json",

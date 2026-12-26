@@ -6,19 +6,21 @@
 
 `/admin/` is the operator console for this Fleet host: host metrics, jobs, container swimlanes, Fleet Apps, capacity guardians, Forge Benchmarks, and cooperative upgrade actions. On `granite.forgedc.net` and `mercury.forgedc.net`, the browser must sign in through **`https://login.forgedc.net`**. Only **`info@autowww.org`** is accepted. The page polls **`GET /v1/admin/snapshot`** and related admin APIs with that session (never runs root shell commands from the browser). API clients still send the Fleet bearer.
 
-## Main tabs
+## Main views
 
-| Tab | What you see |
+`/admin/` is a cluster console. Hash routes such as `#overview` and `#services?node=local` select the view. Observation time uses the `/v1/cluster` timestamp with a timezone. A registered peer that fails inventory stays listed; missing capacity, services, or containers are **Unknown**, never zero. Totals include reporting nodes only.
+
+| View | What you see |
 |-----|----------------|
-| **Overview** | Release identity, jobs-by-status chart, host processes, active workers, recent jobs table |
-| **Cluster** | Full mesh plus the **Forge ecosystem** reference: known products, where they run, service status, and designed connections (gateway, Open WebUI, Market Studio, Fleet). Every host card shows routing mode, active local or public path, both URLs, and the last local probe. Managed services show a description; announced presence services are listed under each host. Open a service for recent jobs, mapped container CPU and memory, host telemetry, link samples, and Fleet guard events. **Delete host** unlinks a peer after you type the peer id. **Stop** and **Safe cleanup** use the existing service stop and cleanup inventory. Those three actions require a fresh `login.forgedc.net` confirmation. Ignores the Fleet scope dropdown. |
-| **Graph** | Presence matrix from heartbeats (`GET /v1/presence`). Rows are cluster nodes, columns are announced purposes. Chip border is status; S/W/I marks service, worker, or integration. The detail panel shows the auth mechanism the process declared. This Fleet stores local heartbeats and, when it is not the main node, posts one gzipped aggregate to that peer. Polls only while the tab is visible. |
-| **Services** | Managed compose services (`forge_llm`, Market Studio gateways, …) with start/stop where applicable |
-| **Containers** | Container-type swimlanes from **`GET /v1/container-types`** |
-| **Jobs** | Deeper job list and filters |
-| **Apps** | Installed FAEP apps and catalog install actions |
-| **Capacity** | Composite scores, the cluster total, and live peer headroom, plus **Space Guardian** and **Memory Guardian** |
-| **Benchmarks** | Launch hardware and Market Studio runs, watch the live checklist, and read stage measurements |
+| **Overview** | Coverage metrics, node map or list, investigations from live cluster and Local telemetry/jobs, Local resource history, and recent Local jobs |
+| **Nodes** | Comparison table, per-check diagnostics, connection errors, and the Local process list |
+| **Services** | Managed stacks and heartbeats as separate views. Open a service for recent jobs, mapped containers, host telemetry, link samples, and Fleet guard events. **Start** and **Stop** keep the typed confirm and `login.forgedc.net` step-up |
+| **Containers** | Running inventory keyed by node plus container name. Unlinked means Fleet supplied no service ID. Types and templates remain Local editors |
+| **Jobs** | Local queue totals, paginated history, and job evidence. History totals and the current page of rows are distinct |
+| **Topology** | Reference placement beside live evidence, dependency links, and the presence matrix (S/W/I chips and declared auth) |
+| **Capacity** | Per-host usage, Local sensors, **Space Guardian**, **Memory Guardian**, and a compact composite summary |
+| **Operations** | Maintenance, peer connections, Apps catalog, and session activity. **Delete host** and **Safe cleanup** keep typed confirm and step-up |
+| **Benchmarks** | Performance Intelligence studio: launch hardware and Market Studio runs, watch the live checklist, and read stage measurements |
 
 Use **Settings…** in the scope bar (offcanvas) for connection, machine role, edge checklist, local/public routing, mesh capacity, and generated command recipes.
 

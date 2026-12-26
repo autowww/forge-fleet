@@ -1014,6 +1014,17 @@ class FleetHandler(BaseHTTPRequestHandler):
                 return
             self._send_raw(200, bench_js, "application/javascript; charset=utf-8")
             return
+        m_console = re.match(r"^/admin/(admin-console\.css|console-[a-z0-9-]+\.js)$", path)
+        if m_console:
+            name = m_console.group(1)
+            try:
+                data = resources.files("fleet_server").joinpath("static", name).read_bytes()
+            except OSError:
+                self._send_raw(404, b"", "text/plain; charset=utf-8")
+                return
+            ctype = "text/css; charset=utf-8" if name.endswith(".css") else "application/javascript; charset=utf-8"
+            self._send_raw(200, data, ctype)
+            return
         if path == "/admin/theme.css":
             self._serve_theme_css()
             return

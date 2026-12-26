@@ -5,6 +5,7 @@ from __future__ import annotations
 import json
 import threading
 import time
+from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
@@ -80,6 +81,22 @@ def _describe_services(services: list[Any]) -> list[dict[str, Any]]:
     return described
 
 
+def _check(*, ok: bool, error: str | None = None, http_status: int | None = None) -> dict[str, Any]:
+    row: dict[str, Any] = {
+        "ok": bool(ok),
+        "unknown": not bool(ok),
+        "observed": bool(ok),
+        "error": None if ok else (str(error) if error else "check_failed"),
+    }
+    if http_status is not None:
+        row["http_status"] = int(http_status)
+    return row
+
+
+def _observed_at_iso(ts: float) -> str:
+    return datetime.fromtimestamp(float(ts), tz=timezone.utc).isoformat()
+
+
 def _presence_instances(matrix: dict[str, Any] | None, *, node_id: str | None = None) -> list[dict[str, Any]]:
     if not isinstance(matrix, dict):
         return []
@@ -135,20 +152,37 @@ def _local_node(data_dir: Path, *, use_cache: bool, db_path: Path | None = None)
     elif mode == "auto" and local_url:
         active = "local"
     services = svc.get("services") if isinstance(svc.get("services"), list) else []
+    probed = time.time()
+    stats_ok = bool(stats.get("ok"))
+    stats_err = None if stats_ok else str(stats.get("docker_ps_error") or "container_stats_failed")
+    checks = {
+        "capacity": _check(ok=True),
+        "services": _check(ok=True),
+        "containers": _check(ok=stats_ok, error=stats_err),
+        "presence": _check(ok=True),
+    }
+    container_stats = dict(stats) if isinstance(stats, dict) else {"ok": False}
+    if not stats_ok:
+        container_stats["unknown"] = True
+        container_stats["containers"] = None
     return {
         "scope": "local",
         "peer_id": None,
         "label": "Local",
         "ok": len(partial_errors) == 0,
-        "probed_at": time.time(),
+        "probed_at": probed,
+        "observed_at": probed,
+        "observed_at_iso": _observed_at_iso(probed),
         "node_id": cap.get("node_id"),
         "role": cap.get("role"),
         "capacity": cap.get("capacity"),
         "degraded": cap.get("degraded"),
         "services": _describe_services(services),
         "presence": _local_presence(db_path),
-        "container_stats": stats,
+        "container_stats": container_stats,
         "errors": partial_errors,
+        "checks": checks,
+        "inventory_unknown": not stats_ok,
         "route_mode": mode,
         "local_url": local_url,
         "public_url": public_url,
@@ -166,7 +200,10 @@ def _peer_node(data_dir: Path, peer: dict[str, Any], *, use_cache: bool) -> dict
         "label": label,
         "ok": False,
         "probed_at": probed,
+        "observed_at": probed,
+        "observed_at_iso": _observed_at_iso(probed),
         "errors": [],
+        "checks": {},
     }
     refresh_q = "" if use_cache else "?refresh=1"
     code, body, _ = remote_peers.proxy_get(data_dir, pid, "/v1/capacity")
@@ -176,23 +213,39 @@ def _peer_node(data_dir: Path, peer: dict[str, Any], *, use_cache: bool) -> dict
         row["node_id"] = cap_doc.get("node_id")
         row["role"] = cap_doc.get("role")
         row["degraded"] = cap_doc.get("degraded")
+        row["checks"]["capacity"] = _check(ok=True, http_status=code)
     else:
         err = cap_doc.get("error") if isinstance(cap_doc, dict) else None
-        row["errors"].append(err or f"capacity_http_{code}")
+        msg = err or f"capacity_http_{code}"
+        row["errors"].append(msg)
+        row["capacity"] = None
+        row["checks"]["capacity"] = _check(ok=False, error=msg, http_status=code)
 
     code2, body2, _ = remote_peers.proxy_get(data_dir, pid, "/v1/container-services")
     svc_doc = _json_peer_payload(body2, code2)
     if svc_doc and svc_doc.get("ok"):
         raw_services = svc_doc.get("services") if isinstance(svc_doc.get("services"), list) else []
         row["services"] = _describe_services(raw_services)
+        row["checks"]["services"] = _check(ok=True, http_status=code2)
     else:
-        row["services"] = []
         err = svc_doc.get("error") if isinstance(svc_doc, dict) else None
-        row["errors"].append(err or f"container_services_http_{code2}")
+        msg = err or f"container_services_http_{code2}"
+        row["services"] = None
+        row["errors"].append(msg)
+        row["checks"]["services"] = _check(ok=False, error=msg, http_status=code2)
 
     code_p, body_p, _ = remote_peers.proxy_get(data_dir, pid, "/v1/presence")
     presence_doc = _json_peer_payload(body_p, code_p)
-    row["presence"] = _presence_instances(presence_doc)
+    if presence_doc:
+        row["presence"] = _presence_instances(presence_doc)
+        row["checks"]["presence"] = _check(ok=True, http_status=code_p)
+    else:
+        row["presence"] = None
+        row["checks"]["presence"] = _check(
+            ok=False,
+            error=f"presence_http_{code_p}",
+            http_status=code_p,
+        )
 
     stats_path = f"/v1/host/container-stats{refresh_q}"
     code3, body3, _ = remote_peers.proxy_get(
@@ -202,18 +255,29 @@ def _peer_node(data_dir: Path, peer: dict[str, Any], *, use_cache: bool) -> dict
         timeout_s=_PEER_STATS_TIMEOUT_S,
     )
     stats_doc = _json_peer_payload(body3, code3)
-    if stats_doc:
+    if stats_doc and stats_doc.get("ok"):
         row["container_stats"] = stats_doc
-        if not stats_doc.get("ok"):
-            row["errors"].append(str(stats_doc.get("docker_ps_error") or f"container_stats_http_{code3}"))
+        row["checks"]["containers"] = _check(ok=True, http_status=code3)
+    elif stats_doc:
+        err = str(stats_doc.get("docker_ps_error") or f"container_stats_http_{code3}")
+        row["container_stats"] = {"ok": False, "unknown": True, "containers": None, "docker_ps_error": err}
+        row["errors"].append(err)
+        row["checks"]["containers"] = _check(ok=False, error=err, http_status=code3)
     else:
-        row["container_stats"] = {"ok": False, "containers": []}
-        row["errors"].append(f"container_stats_http_{code3}")
+        err = f"container_stats_http_{code3}"
+        row["container_stats"] = {"ok": False, "unknown": True, "containers": None}
+        row["errors"].append(err)
+        row["checks"]["containers"] = _check(ok=False, error=err, http_status=code3)
 
     from fleet_server import route_table
 
     row.update(route_table.peer_view(data_dir, peer))
     row["ok"] = len(row["errors"]) == 0
+    row["inventory_unknown"] = not (
+        row["checks"].get("capacity", {}).get("ok")
+        and row["checks"].get("services", {}).get("ok")
+        and row["checks"].get("containers", {}).get("ok")
+    )
     if row["errors"]:
         row["error"] = row["errors"][0]
     return row
@@ -251,6 +315,7 @@ def cluster_payload(
         "ok": True,
         "schema_version": _CLUSTER_VIEW_SCHEMA,
         "observed_at": now,
+        "observed_at_iso": _observed_at_iso(now),
         "cache_ttl_s": cache_ttl_s,
         "cached": False,
         "nodes": nodes,

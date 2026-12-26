@@ -204,6 +204,14 @@
       link.addEventListener("shown.bs.tab", onTabHidden);
     });
     if (pane.classList.contains("active") && pane.classList.contains("show")) onTabShown();
+    document.addEventListener("click", function (ev) {
+      var t = ev.target && ev.target.closest ? ev.target.closest("[data-console-page],[data-console-mode]") : null;
+      if (!t) return;
+      var page = t.getAttribute("data-console-page") || "";
+      var mode = t.getAttribute("data-console-mode") || "";
+      if (page === "topology" || mode === "Graph" || mode === "Heartbeats") onTabShown();
+      else if (page) onTabHidden();
+    });
     var ref = document.getElementById("fleet-graph-refresh-btn");
     if (ref) ref.addEventListener("click", refreshGraph);
   }
