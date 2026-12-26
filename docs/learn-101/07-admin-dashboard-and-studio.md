@@ -27,7 +27,7 @@ Use **Settings…** in the scope bar (offcanvas) for connection, machine role, e
 1. **Connection** — peer id, URL, bearer; **Save connection** (API only); probe and view remote dashboard.
 2. **Machine** — laptop vs public server; edge hostname and Caddy port when publishing.
 3. **Edge** (public server only) — Cloudflare tunnel + unified Caddy checklist; **Verify public health** via **`POST /v1/operator/verify-public-health`**.
-4. **Routing** — **Auto**, **Force local**, or **Force public**; this node's local and public URLs; local reprobe interval (`GET`/`PUT /v1/route-table`).
+4. **Routing** — **Auto**, **Force local**, or **Force public**; this node's local and public URLs; local reprobe interval (`GET`/`PUT /v1/route-table`). **Test local network…** runs server-side LAN vs public Fleet health probes and shows per-host readiness plus per-service routing class (local-capable vs public-hostname-only). Optional **Update routing state** writes peer path state immediately instead of waiting for the hourly reprobe (`POST /v1/route-table/network-test`).
 5. **Capacity** — mesh headroom table (`GET /v1/mesh/capacity`) for CPU, RAM, and GPU/VRAM planning estimates, plus each peer's active path. The main **Capacity** tab shows those headroom numbers beside composite scores. Runs are launched on **Benchmarks**. See **[Forge Benchmarks](11-forge-benchmarks.md)**.
 6. **Commands** — generated recipes tagged **web UI** / **user** / **root**; copy shell blocks only when needed.
 

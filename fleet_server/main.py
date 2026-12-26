@@ -3344,6 +3344,15 @@ class FleetHandler(BaseHTTPRequestHandler):
             code = 200 if out.get("ok") else 502
             self._send(code, out)
             return
+        if path == "/v1/route-table/network-test":
+            from fleet_server import route_network_audit
+
+            data_dir_p = Path(str(getattr(self.server, "fleet_data_dir", ".") or ".")).resolve()
+            apply_state = True
+            if isinstance(body, dict) and "apply_state" in body:
+                apply_state = bool(body.get("apply_state"))
+            self._send(200, route_network_audit.run_network_test(data_dir_p, apply_state=apply_state))
+            return
         self._send(404, {"ok": False, "error": "not_found"})
 
     def do_PUT(self) -> None:

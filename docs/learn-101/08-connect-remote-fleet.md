@@ -85,6 +85,8 @@ Each Fleet node stores **Settings… → Routing** in `etc/route-table.json`:
 
 Enter this node's own local and public URLs on the same tab so opt-in products can read them from `GET /v1/route-hints`. Cluster and Capacity show the active path, both URLs, and the last local probe.
 
+**Test local network** (Settings → Routing) probes from **this Fleet node** (not the browser). Peers without `local_url` stay **PUBLIC** in Auto — the report marks them **not configured** until you add a LAN Caddy origin on the peer record.
+
 Anonymous `GET /v1/health` stays minimal and does not publish local URLs.
 
 ## Step 3 — Verify probe

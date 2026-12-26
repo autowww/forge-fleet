@@ -990,7 +990,12 @@
             <input id="fleet-route-probe-interval" class="form-control form-control-sm fleet-mono" type="number" min="60" max="86400" value="3600" />
           </div>
         </div>
-        <button type="button" class="btn btn-sm btn-primary mb-2" id="fleet-route-save">Save routing</button>
+        <div class="d-flex flex-wrap gap-2 mb-2">
+          <button type="button" class="btn btn-sm btn-primary" id="fleet-route-save">Save routing</button>
+          <button type="button" class="btn btn-sm btn-outline-secondary" id="fleet-route-network-test">
+            Test local network…
+          </button>
+        </div>
         <pre class="fleet-mono small p-2 rounded border bg-body-secondary mb-0" id="fleet-route-status" style="max-height: 10rem; overflow: auto">Open this tab to load the routing table.</pre>
       </div>
       <div id="fleet-settings-panel-capacity" class="d-none">
@@ -1074,6 +1079,38 @@
       <div id="fleet-app-about-release" class="fleet-app-about-release small mb-3"></div>
       <h3 class="h6 text-uppercase text-body-secondary">Documentation</h3>
       <ul id="fleet-app-about-links" class="small mb-0 ps-3"></ul>
+    </div>
+  </div>
+
+  <div
+    class="modal fade"
+    id="fleet-local-network-test-modal"
+    tabindex="-1"
+    aria-labelledby="fleet-local-network-test-modal-label"
+    aria-hidden="true"
+  >
+    <div class="modal-dialog modal-xl modal-dialog-scrollable">
+      <div class="modal-content">
+        <div class="modal-header">
+          <h5 class="modal-title" id="fleet-local-network-test-modal-label">Local network readiness</h5>
+          <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
+        </div>
+        <div class="modal-body">
+          <p class="small text-body-secondary">
+            Probes run on <strong>this Fleet node</strong> (not in your browser). Auto mode needs a peer
+            <code class="fleet-mono">local_url</code> before paths can switch off PUBLIC.
+          </p>
+          <div id="fleet-local-network-test-body" class="small text-body-secondary">Click Run again to start.</div>
+        </div>
+        <div class="modal-footer d-flex flex-wrap align-items-center gap-2">
+          <div class="form-check mb-0 me-auto">
+            <input class="form-check-input" type="checkbox" id="fleet-local-network-test-apply" checked />
+            <label class="form-check-label small" for="fleet-local-network-test-apply">Update routing state after test</label>
+          </div>
+          <button type="button" class="btn btn-sm btn-primary" id="fleet-local-network-test-run">Run again</button>
+          <button type="button" class="btn btn-sm btn-secondary" data-bs-dismiss="modal">Close</button>
+        </div>
+      </div>
     </div>
   </div>
 
@@ -7122,6 +7159,171 @@ command -v nvidia-smi &gt;/dev/null &amp;&amp; nvidia-smi -q -d POWER 2&gt;/dev/
         });
     }
 
+    function fleetRouteReadinessBadge(readiness) {
+      var r = String(readiness || "");
+      if (r === "ready_local") return '<span class="badge text-bg-success">ready local</span>';
+      if (r === "ready_public") return '<span class="badge text-bg-info">public</span>';
+      if (r === "not_configured") return '<span class="badge text-bg-warning">not configured</span>';
+      if (r === "local_unreachable") return '<span class="badge text-bg-danger">local unreachable</span>';
+      return '<span class="badge text-bg-secondary">' + esc(r || "—") + "</span>";
+    }
+
+    function fleetRouteProbeCell(probe) {
+      if (!probe || probe.error === "not_configured") return '<span class="text-body-secondary">—</span>';
+      if (probe.ok) return '<span class="text-success">OK</span> <span class="text-body-secondary">(' + esc(probe.ms) + " ms)</span>";
+      return '<span class="text-danger">' + esc(probe.error || "fail") + "</span>";
+    }
+
+    function fleetRouteOpenPeerEditor(peerId, localUrl, publicUrl, label) {
+      fillRemotePeerForm({
+        id: peerId,
+        label: label || peerId,
+        base_url: publicUrl || "",
+        local_url: localUrl || "",
+      });
+      var panel = document.getElementById("fleet-remote-peers-offcanvas");
+      if (panel && window.bootstrap && bootstrap.Offcanvas) {
+        bootstrap.Offcanvas.getOrCreateInstance(panel).show();
+      }
+    }
+
+    function fleetRouteRenderNetworkTest(doc) {
+      var host = document.getElementById("fleet-local-network-test-body");
+      if (!host) return;
+      if (!doc || !doc.ok) {
+        host.innerHTML = '<p class="text-danger">' + esc(doc && doc.error ? doc.error : "Test failed") + "</p>";
+        return;
+      }
+      var sum = doc.summary || {};
+      var alertCls = sum.peers_ready_local > 0 ? "alert-success" : sum.peers_not_configured > 0 ? "alert-warning" : "alert-info";
+      var html =
+        '<div class="alert ' +
+        alertCls +
+        ' py-2 mb-3">Mode <strong>' +
+        esc(sum.mode || "auto") +
+        "</strong>. Peers ready for local: <strong>" +
+        esc(sum.peers_ready_local) +
+        "</strong>; public-only / fallback: <strong>" +
+        esc(sum.peers_public_only) +
+        "</strong>; missing local_url: <strong>" +
+        esc(sum.peers_not_configured) +
+        "</strong>.</div>";
+      html += "<h3 class=\"h6\">This node</h3>";
+      var self = doc.self || {};
+      html +=
+        "<p>" +
+        fleetRouteReadinessBadge(self.readiness) +
+        " " +
+        esc(self.detail || "") +
+        " Would prefer <strong>" +
+        esc(self.would_prefer || "—") +
+        "</strong>.</p>";
+      html += "<h3 class=\"h6 mt-3\">Hosts (Fleet peers)</h3>";
+      html +=
+        '<div class="table-responsive"><table class="table table-sm table-bordered"><thead><tr><th>Host</th><th>Readiness</th><th>Local probe</th><th>Public probe</th><th>Would prefer</th><th>URLs</th><th></th></tr></thead><tbody>';
+      (doc.peers || []).forEach(function (p) {
+        html +=
+          "<tr><td>" +
+          esc(p.label || p.id) +
+          "</td><td>" +
+          fleetRouteReadinessBadge(p.readiness) +
+          "<div class=\"small text-body-secondary\">" +
+          esc(p.detail || "") +
+          "</div></td><td>" +
+          fleetRouteProbeCell((p.probes || {}).local) +
+          "</td><td>" +
+          fleetRouteProbeCell((p.probes || {}).public) +
+          "</td><td>" +
+          esc(p.would_prefer || "—") +
+          "</td><td class=\"fleet-mono small\">" +
+          esc(p.local_url || "—") +
+          "<br/>" +
+          esc(p.public_url || "—") +
+          '</td><td><button type="button" class="btn btn-sm btn-link p-0 fleet-lan-test-edit-peer" data-peer-id="' +
+          esc(p.id || "") +
+          '" data-peer-label="' +
+          esc(p.label || "") +
+          '" data-peer-local="' +
+          esc(p.local_url || "") +
+          '" data-peer-base="' +
+          esc(p.public_url || "") +
+          '">Edit peer</button></td></tr>';
+      });
+      html += "</tbody></table></div>";
+      html += "<h3 class=\"h6 mt-3\">Services (routing class)</h3>";
+      html +=
+        '<div class="table-responsive"><table class="table table-sm table-bordered"><thead><tr><th>Node</th><th>Service</th><th>Policy</th><th>Effective</th><th>Note</th></tr></thead><tbody>';
+      (doc.services || []).forEach(function (s) {
+        var eff = s.effective_path || "—";
+        var effBadge =
+          eff === "local"
+            ? '<span class="badge text-bg-success">local</span>'
+            : eff === "public"
+              ? '<span class="badge text-bg-info">public</span>'
+              : eff === "mixed"
+                ? '<span class="badge text-bg-warning">mixed</span>'
+                : esc(eff);
+        html +=
+          "<tr><td>" +
+          esc(s.node_label || s.node_id || "—") +
+          "</td><td>" +
+          esc(s.label || s.service_id || "—") +
+          "</td><td class=\"fleet-mono small\">" +
+          esc(s.policy || "") +
+          "</td><td>" +
+          effBadge +
+          "</td><td class=\"small text-body-secondary\">" +
+          esc(s.note || "") +
+          (s.probe_skipped ? " (skipped)" : "") +
+          "</td></tr>";
+      });
+      html += "</tbody></table></div>";
+      host.innerHTML = html;
+      host.querySelectorAll(".fleet-lan-test-edit-peer").forEach(function (btn) {
+        btn.addEventListener("click", function () {
+          var modalEl = document.getElementById("fleet-local-network-test-modal");
+          if (modalEl && window.bootstrap && bootstrap.Modal) {
+            bootstrap.Modal.getOrCreateInstance(modalEl).hide();
+          }
+          fleetRouteOpenPeerEditor(
+            btn.getAttribute("data-peer-id") || "",
+            btn.getAttribute("data-peer-local") || "",
+            btn.getAttribute("data-peer-base") || "",
+            btn.getAttribute("data-peer-label") || ""
+          );
+        });
+      });
+    }
+
+    function fleetRouteRunNetworkTest() {
+      var host = document.getElementById("fleet-local-network-test-body");
+      if (host) host.innerHTML = '<p class="text-body-secondary">Running probes on this Fleet node…</p>';
+      var applyEl = document.getElementById("fleet-local-network-test-apply");
+      var applyState = !applyEl || applyEl.checked;
+      fleetApi("/v1/route-table/network-test", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ apply_state: applyState }),
+      })
+        .then(function (r) {
+          return r.json();
+        })
+        .then(function (doc) {
+          fleetRouteRenderNetworkTest(doc);
+          if (applyState) fleetRouteLoad();
+        })
+        .catch(function (e) {
+          if (host) host.innerHTML = '<p class="text-danger">' + esc(String(e)) + "</p>";
+        });
+    }
+
+    function fleetRouteShowNetworkTestModal() {
+      var modalEl = document.getElementById("fleet-local-network-test-modal");
+      if (!modalEl || !window.bootstrap || !bootstrap.Modal) return;
+      bootstrap.Modal.getOrCreateInstance(modalEl).show();
+      fleetRouteRunNetworkTest();
+    }
+
     function fleetSettingsCollectPayload() {
       var roleEl = document.querySelector('input[name="fleet-settings-machine-role"]:checked');
       return {
@@ -7863,6 +8065,14 @@ command -v nvidia-smi &gt;/dev/null &amp;&amp; nvidia-smi -q -d POWER 2&gt;/dev/
       fleetRouteSaveBtn.addEventListener("click", function () {
         fleetRouteSave();
       });
+    }
+    var fleetRouteNetTestBtn = document.getElementById("fleet-route-network-test");
+    if (fleetRouteNetTestBtn) {
+      fleetRouteNetTestBtn.addEventListener("click", fleetRouteShowNetworkTestModal);
+    }
+    var fleetRouteNetTestRunBtn = document.getElementById("fleet-local-network-test-run");
+    if (fleetRouteNetTestRunBtn) {
+      fleetRouteNetTestRunBtn.addEventListener("click", fleetRouteRunNetworkTest);
     }
 
     var fleetSysCopy = document.getElementById("fleet-system-update-copy");

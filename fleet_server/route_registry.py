@@ -247,6 +247,13 @@ ROUTE_SPECS: tuple[RouteSpec, ...] = (
     ),
     RouteSpec(_p("/v1/admin/step-up"), frozenset({"POST"}), "admin", "mutate", "admin_step_up"),
     RouteSpec(_p("/v1/route-table"), frozenset({"GET", "PUT"}), "admin", "read", "route_table"),
+    RouteSpec(
+        _p("/v1/route-table/network-test"),
+        frozenset({"POST"}),
+        "admin",
+        "read",
+        "route_table_network_test",
+    ),
     RouteSpec(_p("/v1/route-hints"), frozenset({"GET"}), "read:capacity", "read", "route_hints"),
     RouteSpec(
         _p("/v1/operator/dashboard-browser-bearer"),

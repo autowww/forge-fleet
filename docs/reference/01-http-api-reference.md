@@ -95,6 +95,7 @@ Feature docs (details beyond this table): [CONTAINER-TEMPLATES.md](../build-201/
 | GET | `/v1/mesh/capacity` | bearer | Local capacity + cached fetch from each `remote-peers` entry (~20s TTL). Peer rows include active path and last local probe. |
 | GET | `/v1/route-table` | bearer | Node routing table: `mode` (`auto` / `local` / `public`), self URLs, and per-peer path state. |
 | PUT | `/v1/route-table` | bearer | Update `mode`, `probe_interval_s`, `local_timeout_s`, and `self.local_url` / `self.public_url`. |
+| POST | `/v1/route-table/network-test` | bearer or admin session | Run LAN/public readiness probes on this node. Body optional: `{"apply_state": true}`. Response schema `forge.fleet.route_network_test.v1` (hosts, services, summary). |
 | GET | `/v1/route-hints` | bearer | Opt-in handshake for products. Returns advertised origins and preferred paths. Never anonymous. Tokens are omitted. |
 | GET | `/v1/remote-peers` | bearer | List configured remote Fleet peers (no secrets). Includes optional `local_url`, `public_url` (alias of `base_url`), and current path. |
 | PUT | `/v1/remote-peers/{id}` | bearer | Create/update peer (`label`, `base_url`, optional `local_url`, `bearer_token`). `base_url` remains the public origin. |
