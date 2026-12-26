@@ -18,10 +18,12 @@ MARKET_UPSTREAM = os.environ.get("FORGE_MARKET_STUDIO_UPSTREAM", "http://127.0.0
 
 def _market_session_url() -> str:
     """POST target for issuing a Google user API token after OIDC redeem."""
-    if os.environ.get("FORGE_MARKET_SESSION_DIRECT", "").strip().lower() in ("1", "true", "yes"):
-        return f"{MARKET_UPSTREAM}/api/auth/session"
-    fleet_port = str(os.environ.get("FLEET_LOCAL_PORT") or "18766").strip() or "18766"
-    return f"http://127.0.0.1:{fleet_port}/v1/app-gateways/market-studio/api/auth/session"
+    # Finish runs on the Fleet host with the gateway machine token; direct upstream avoids
+    # looping through the app-gateway (caller auth + inject rules).
+    if os.environ.get("FORGE_MARKET_SESSION_VIA_GATEWAY", "").strip().lower() in ("1", "true", "yes"):
+        fleet_port = str(os.environ.get("FLEET_LOCAL_PORT") or "18766").strip() or "18766"
+        return f"http://127.0.0.1:{fleet_port}/v1/app-gateways/market-studio/api/auth/session"
+    return f"{MARKET_UPSTREAM}/api/auth/session"
 COOKIE_TOKEN = "fms_user_token"
 COOKIE_NONCE = "fms_login_nonce"
 
@@ -271,11 +273,19 @@ def finish_login(
         if status == 401:
             hint = (
                 "Market rejected the gateway machine token (401). "
-                "Re-register the app gateway and recreate market-app so FORGE_MARKET_STUDIO_API_TOKEN matches. "
+                "Re-register the app gateway with the same compose_root as container-services "
+                "and recreate market-app so FORGE_MARKET_STUDIO_API_TOKEN matches. "
                 f"{hint}"
             )
-        body = json.dumps({"ok": False, "error": "market_session_failed", "detail": hint})
-        return 502, {"Content-Type": "application/json"}, (body + "\n").encode("utf-8")
+        # HTTP 502 makes Cloudflare show a generic Bad Gateway page; use 503 + HTML for browser finish.
+        html = (
+            "<!DOCTYPE html><html><body style='font-family:system-ui;padding:1.5rem;max-width:40rem'>"
+            "<h1>Sign-in could not finish</h1>"
+            f"<p>{hint}</p>"
+            "<p>Ask the operator to re-register the market-studio gateway and roll out market-app.</p>"
+            "</body></html>"
+        )
+        return 503, {"Content-Type": "text/html; charset=utf-8"}, html.encode("utf-8")
     if nonce and data_dir is not None:
         store_login_handoff(data_dir, nonce, issued)
     # Laptop studio polls login/result; gateway root is API-only (studio_ui_not_hosted).

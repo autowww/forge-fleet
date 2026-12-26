@@ -32,7 +32,18 @@ if [[ -z "$COMPOSE_ROOT" ]]; then
 from pathlib import Path
 from fleet_server.market_studio_rollout_env import compose_root_for_env
 import os
-print(compose_root_for_env(Path('${ROOT}'), os.environ.get('FORGE_MARKET_ENV','prod')))
+env = os.environ.get('FORGE_MARKET_ENV','prod')
+# Apt/runtime Fleet uses ~/.local/share/forge-fleet; git checkout uses FLEET_ROOT/deploy.
+candidates = [
+    Path.home() / '.local/share/forge-fleet/deploy/forge-market-studio',
+    compose_root_for_env(Path('${ROOT}'), env),
+]
+for p in candidates:
+    if (p / 'compose.yaml').is_file() or (p / '.env').is_file():
+        print(p)
+        break
+else:
+    print(candidates[-1])
 ")"
 fi
 

@@ -8,6 +8,27 @@ from fleet_server import app_gateway, market_studio_login
 from fleet_server.request_guard import evaluate
 
 
+def test_market_session_url_defaults_direct(monkeypatch) -> None:
+    monkeypatch.delenv("FORGE_MARKET_SESSION_VIA_GATEWAY", raising=False)
+    assert market_studio_login._market_session_url().endswith("/api/auth/session")
+    assert "app-gateways" not in market_studio_login._market_session_url()
+
+
+def test_finish_session_failure_returns_html_not_502(monkeypatch) -> None:
+    def fake_issue(_email: str, _nonce: str, _machine: str) -> dict:
+        return {"ok": False, "error": "market_session_failed", "http_status": 401, "detail": "unauthorized"}
+
+    def fake_redeem(_ticket: str) -> dict:
+        return {"ok": True, "email": "a@b.co"}
+
+    monkeypatch.setattr(market_studio_login, "_issue_market_session", fake_issue)
+    monkeypatch.setattr(market_studio_login, "_redeem", fake_redeem)
+    code, headers, body = market_studio_login.finish_login("t1", {}, "machine", nonce="n-1")
+    assert code == 503
+    assert "text/html" in headers["Content-Type"]
+    assert b"Sign-in could not finish" in body
+
+
 def test_market_gateway_paths() -> None:
     assert market_studio_login.is_market_gateway_path("/v1/app-gateways/market-studio/api/tickers")
     assert market_studio_login.is_market_gateway_admin_path("/v1/app-gateways/market-studio/edge-cache", "PUT")
