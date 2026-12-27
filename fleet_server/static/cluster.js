@@ -13,7 +13,6 @@
     "job_workspaces",
     "docker_builder",
     "docker_images",
-    "docker_images_unused",
     "legacy_backup_roots",
     "quarantined_volumes",
     "app_gc",

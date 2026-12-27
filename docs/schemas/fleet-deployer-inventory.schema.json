@@ -1,0 +1,14 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://fleet.forgesdlc.com/schemas/fleet-deployer-inventory.schema.json",
+  "title": "fleet-deployer inventory response",
+  "type": "object",
+  "required": ["ok", "apps"],
+  "properties": {
+    "ok": { "type": "boolean" },
+    "apps": { "type": "array" },
+    "install_channel": { "type": "string" },
+    "container_types": { "type": "array" },
+    "peers": { "type": "array" }
+  }
+}

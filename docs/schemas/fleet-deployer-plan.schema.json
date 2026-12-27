@@ -1,0 +1,18 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://fleet.forgesdlc.com/schemas/fleet-deployer-plan.schema.json",
+  "title": "fleet-deployer plan record",
+  "type": "object",
+  "required": ["ok", "plan_id", "status", "steps"],
+  "properties": {
+    "ok": { "type": "boolean" },
+    "plan_id": { "type": "string" },
+    "status": {
+      "type": "string",
+      "enum": ["queued", "held", "running", "complete", "failed", "cancelled"]
+    },
+    "initiator_token_id": { "type": "string" },
+    "compatibility": { "type": "object" },
+    "steps": { "type": "array" }
+  }
+}

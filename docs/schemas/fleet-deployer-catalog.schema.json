@@ -1,0 +1,77 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://fleet.forgesdlc.com/schemas/fleet-deployer-catalog.schema.json",
+  "title": "fleet-deployer opted-in app catalog",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["schema_version", "apps"],
+  "properties": {
+    "schema_version": { "type": "integer", "const": 1 },
+    "apps": {
+      "type": "array",
+      "items": { "$ref": "#/$defs/app" }
+    }
+  },
+  "$defs": {
+    "app": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "app_id",
+        "host",
+        "runtime_kind",
+        "deploy_channel",
+        "version_probe"
+      ],
+      "properties": {
+        "app_id": { "type": "string", "pattern": "^[a-z][a-z0-9_-]{0,63}$" },
+        "host": { "type": "string", "minLength": 1 },
+        "environment": { "type": "string" },
+        "runtime_kind": {
+          "type": "string",
+          "enum": ["compose", "systemd_user", "apt", "git", "fleet_app_zip"]
+        },
+        "deploy_channel": {
+          "type": "string",
+          "enum": ["apt", "git", "compose", "systemd_user", "fleet_app_zip"]
+        },
+        "type_id": { "type": "string" },
+        "container_service_id": { "type": "string" },
+        "unit": { "type": "string" },
+        "git_remote": { "type": "string" },
+        "apt_package": { "type": "string" },
+        "image": { "type": "string" },
+        "health_url": { "type": "string" },
+        "version_probe": { "type": "string", "enum": ["runtime", "health", "install_channel", "fleet_app"] },
+        "requires": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["app_id", "range"],
+            "properties": {
+              "app_id": { "type": "string" },
+              "range": { "type": "string" }
+            }
+          }
+        },
+        "lifecycle": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "prepare_url": { "type": "string" },
+            "readiness_url": { "type": "string" }
+          }
+        },
+        "backup": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "enabled": { "type": "boolean" }
+          }
+        },
+        "notes": { "type": "string" }
+      }
+    }
+  }
+}

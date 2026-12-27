@@ -32,6 +32,8 @@ Granite (public Fleet host)
 
 Trust boundary for Granite mutations: [Granite operator boundary](../design/granite-operator-boundary.md) — deploy, migrate, rollout, and cutover via Fleet HTTP; no routine SSH.
 
+Next-gen multi-app deploys: [fleet-deployer](fleet-deployer.md). Existing Market Studio rollout stays on `POST /v1/admin/forge-market-studio-rollout` until that app is migrated.
+
 ## Node roles (vocabulary)
 
 | Role | Typical host | Fleet surfaces |

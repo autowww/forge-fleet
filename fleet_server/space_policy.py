@@ -78,7 +78,6 @@ def tier0_cleanup_targets() -> dict[str, Any]:
 def tier1_cleanup_targets() -> dict[str, Any]:
     """Pressure-only targets (Tier 1)."""
     return {
-        "docker_images_unused": {"until_hours": 72},
         "legacy_backup_roots": {"keep_count": 1},
         "quarantined_volumes": {},
         "app_gc": {"aggressive": True},

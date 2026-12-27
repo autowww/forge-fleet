@@ -277,6 +277,11 @@ def finish_login(
                 "and recreate market-app so FORGE_MARKET_STUDIO_API_TOKEN matches. "
                 f"{hint}"
             )
+        if status == 404 and "Error code: 404" in hint:
+            hint = (
+                "Market Studio on Granite is too old to expose POST /api/auth/session (404). "
+                "Roll out a current forge-market build (Google sign-in session API). "
+            )
         # HTTP 502 makes Cloudflare show a generic Bad Gateway page; use 503 + HTML for browser finish.
         html = (
             "<!DOCTYPE html><html><body style='font-family:system-ui;padding:1.5rem;max-width:40rem'>"

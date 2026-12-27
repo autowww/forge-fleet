@@ -1153,6 +1153,11 @@ class FleetHandler(BaseHTTPRequestHandler):
                 return
         if self._handle_app_gateway("GET"):
             return
+        if path.startswith("/v1/fleet-deployer"):
+            from fleet_server.fleet_deployer.http import handle as deployer_handle
+
+            if deployer_handle(self, "GET", path):
+                return
         if path == "/v1/version":
             conn = store.connect(self.server.db_path)
             try:
@@ -2127,6 +2132,11 @@ class FleetHandler(BaseHTTPRequestHandler):
                     return
         else:
             body = self._read_json()
+        if path.startswith("/v1/fleet-deployer"):
+            from fleet_server.fleet_deployer.http import handle as deployer_handle
+
+            if deployer_handle(self, "POST", path, body if isinstance(body, dict) else {}):
+                return
         m_br = re.match(r"^/v1/jobs/([^/]+)/workspace-worker-(progress|complete)$", path)
         if m_br:
             jid = m_br.group(1)
@@ -3390,6 +3400,21 @@ class FleetHandler(BaseHTTPRequestHandler):
             return
         if self._handle_app_gateway("PUT"):
             return
+        if path.startswith("/v1/fleet-deployer"):
+            from fleet_server.fleet_deployer.http import handle as deployer_handle
+
+            raw_put = getattr(self, "_cached_request_body", b"") or b""
+            put_body: dict = {}
+            if raw_put.strip():
+                try:
+                    parsed = json.loads(raw_put.decode("utf-8"))
+                    if isinstance(parsed, dict):
+                        put_body = parsed
+                except json.JSONDecodeError:
+                    self._send(400, {"ok": False, "error": "invalid_json"})
+                    return
+            if deployer_handle(self, "PUT", path, put_body):
+                return
         data_dir = Path(str(getattr(self.server, "fleet_data_dir", ".") or ".")).resolve()
         if path == "/v1/admin/capacity/policy":
             body = self._read_json()
@@ -3779,6 +3804,11 @@ class FleetHandler(BaseHTTPRequestHandler):
             return
         if self._handle_app_gateway("DELETE"):
             return
+        if path.startswith("/v1/fleet-deployer"):
+            from fleet_server.fleet_deployer.http import handle as deployer_handle
+
+            if deployer_handle(self, "DELETE", path):
+                return
         m_sess_del = re.match(r"^/v1/auth/session/([^/]+)$", path)
         if m_sess_del:
             from fleet_server import fleet_sessions

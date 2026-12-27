@@ -27,6 +27,10 @@ Documentation and test-time artifacts (not enforced at HTTP runtime). Use with O
 | **[fleet-app-ui-v1.schema.json](../schemas/fleet-app-ui-v1.schema.json)** | Declarative admin UI spec | `forge-fleet-app-ui.js`; **`GET /v1/fleet-apps/{id}/ui`** |
 | **[fleet-apps-catalog.schema.json](../schemas/fleet-apps-catalog.schema.json)** | Published catalog index | `fleet.forgesdlc.com/catalog/catalog.json` |
 | **[fleet-app-installed.schema.json](../schemas/fleet-app-installed.schema.json)** | `etc/fleet-apps/*.json` | Installed app registry |
+| **[fleet-deployer-catalog.schema.json](../schemas/fleet-deployer-catalog.schema.json)** | `etc/fleet-deployer/apps.json` | Opted-in fleet-deployer catalog |
+| **[fleet-deployer-inventory.schema.json](../schemas/fleet-deployer-inventory.schema.json)** | `GET /v1/fleet-deployer/inventory` | Inventory join |
+| **[fleet-deployer-plan.schema.json](../schemas/fleet-deployer-plan.schema.json)** | fleet-deployer plan record | Queue / execute |
+| **[fleet-deployer-compatibility.schema.json](../schemas/fleet-deployer-compatibility.schema.json)** | `GET /v1/fleet-deployer/compatibility` | Compatibility verdict |
 
 ## Examples
 

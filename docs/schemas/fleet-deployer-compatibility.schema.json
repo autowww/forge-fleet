@@ -1,0 +1,15 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://fleet.forgesdlc.com/schemas/fleet-deployer-compatibility.schema.json",
+  "title": "fleet-deployer compatibility verdict",
+  "type": "object",
+  "required": ["ok", "verdict", "pairs"],
+  "properties": {
+    "ok": { "type": "boolean" },
+    "verdict": {
+      "type": "string",
+      "enum": ["compatible", "provider_stale", "breaking_change", "unknown"]
+    },
+    "pairs": { "type": "array" }
+  }
+}

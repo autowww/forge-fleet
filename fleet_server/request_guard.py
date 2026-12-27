@@ -146,6 +146,12 @@ def _check_siege(state: GuardState, now: float) -> bool:
 
 
 def _scope_allows(required: route_registry.Scope, scopes: frozenset[str]) -> bool:
+    from fleet_server.fleet_deployer.auth import DEPLOY_ADMIN, is_deployer_scope
+
+    if is_deployer_scope(str(required)):
+        if DEPLOY_ADMIN in scopes:
+            return True
+        return str(required) in scopes
     if "admin" in scopes:
         return True
     if required == "public":
@@ -266,10 +272,17 @@ def evaluate(
                         hits.append(now)
                         state.session_rate[sid] = hits
                         if not _scope_allows(required_scope, auth.scopes):
+                            from fleet_server.fleet_deployer.auth import is_deployer_scope
+
+                            err = (
+                                "deployer_scope_required"
+                                if is_deployer_scope(str(required_scope))
+                                else "forbidden"
+                            )
                             dec = GuardDecision(
                                 allow=False,
                                 http_code=403,
-                                body={"ok": False, "error": "forbidden"},
+                                body={"ok": False, "error": err},
                                 auth=auth,
                             )
                             return _observe(dec, mode)
@@ -339,10 +352,17 @@ def evaluate(
                     source=source,
                 )
                 if not _scope_allows(required_scope, auth.scopes):
+                    from fleet_server.fleet_deployer.auth import is_deployer_scope
+
+                    err = (
+                        "deployer_scope_required"
+                        if is_deployer_scope(str(required_scope))
+                        else "forbidden"
+                    )
                     dec = GuardDecision(
                         allow=False,
                         http_code=403,
-                        body={"ok": False, "error": "forbidden"},
+                        body={"ok": False, "error": err},
                         auth=auth,
                     )
                     return _observe(dec, mode)
@@ -379,6 +399,15 @@ def evaluate(
 
         if loopback_skips_auth and _is_loopback_peer(peer) and not bearer:
             auth = AuthContext(ok=True, scopes=frozenset({"admin"}), is_admin=True, source=source)
+            required_scope = route_registry.scope_for_path(path, method)
+            if not _scope_allows(required_scope, auth.scopes):
+                dec = GuardDecision(
+                    allow=False,
+                    http_code=403,
+                    body={"ok": False, "error": "deployer_scope_required"},
+                    auth=auth,
+                )
+                return _observe(dec, mode)
             return GuardDecision(allow=True, auth=auth)
 
         if not bearer and path == "/v1/auth/session" and method == "POST":
@@ -430,6 +459,9 @@ def evaluate(
                 is_admin="admin" in scopes,
             )
             if not _scope_allows(required_scope, scopes):
+                from fleet_server.fleet_deployer.auth import is_deployer_scope
+
+                deployer = is_deployer_scope(str(required_scope))
                 security_store.insert_event(
                     conn,
                     source=source,
@@ -441,8 +473,10 @@ def evaluate(
                     token_scope=",".join(sorted(scopes)),
                     request_id=request_id,
                 )
-                state.quarantined_tokens.add(token_id)
-                dec = GuardDecision(allow=False, http_code=403, body={"ok": False, "error": "forbidden"}, auth=auth)
+                if not deployer:
+                    state.quarantined_tokens.add(token_id)
+                err = "deployer_scope_required" if deployer else "forbidden"
+                dec = GuardDecision(allow=False, http_code=403, body={"ok": False, "error": err}, auth=auth)
                 return _observe(dec, mode)
             if path == "/v1/auth/session" and method == "POST":
                 with state._lock:

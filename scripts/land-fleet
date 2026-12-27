@@ -21,6 +21,9 @@ Usage:
   land-fleet health              curl local Fleet /v1/health (bearer when set)
   land-fleet token issue --label NAME --scopes admin,read:profile
   land-fleet token list
+  land-fleet deployer token issue --label NAME --scopes deploy:read,deploy:plan,deploy:execute,deploy:confirm
+  land-fleet deployer token list
+  land-fleet deployer token revoke --id TOKEN_ID
 
 Environment:
   FLEET_BEARER_TOKEN             Bearer for local Fleet API (or set in forge-fleet.env)
@@ -211,6 +214,74 @@ PY
   esac
 }
 
+deployer_token_cmd() {
+  local sub="${1:-}"
+  shift || true
+  local data_dir="${FLEET_USER_DATA}"
+  case "$sub" in
+    issue)
+      local label="" scopes="deploy:read,deploy:plan,deploy:execute,deploy:confirm"
+      while [[ $# -gt 0 ]]; do
+        case "$1" in
+          --label) label="${2:-}"; shift 2 ;;
+          --scopes) scopes="${2:-}"; shift 2 ;;
+          *) die "unknown option: $1" ;;
+        esac
+      done
+      [[ -n "$label" ]] || die "--label required"
+      PYTHONPATH="${FLEET_LIB}:${PYTHONPATH:-}" python3 - "$data_dir" "$label" "$scopes" <<'PY'
+import sys
+from pathlib import Path
+from fleet_server import inbound_tokens
+from fleet_server.fleet_deployer.auth import DEPLOY_SCOPES
+data_dir = Path(sys.argv[1])
+label = sys.argv[2]
+scopes = [s.strip() for s in sys.argv[3].split(",") if s.strip()]
+bad = [s for s in scopes if s not in DEPLOY_SCOPES]
+if bad:
+    raise SystemExit(f"non-deployer scopes: {bad}")
+tid, raw = inbound_tokens.issue_token(data_dir, label=label, scopes=scopes)
+print(f"token_id={tid}")
+print(raw)
+PY
+      ;;
+    list)
+      PYTHONPATH="${FLEET_LIB}:${PYTHONPATH:-}" python3 - "$data_dir" <<'PY'
+import json, sys
+from pathlib import Path
+from fleet_server import inbound_tokens
+from fleet_server.fleet_deployer.auth import DEPLOY_SCOPES
+rows = []
+for row in inbound_tokens.public_token_rows(Path(sys.argv[1])):
+    scopes = set(row.get("scopes") or [])
+    if scopes & DEPLOY_SCOPES:
+        rows.append(row)
+print(json.dumps(rows, indent=2))
+PY
+      ;;
+    revoke)
+      local tid=""
+      while [[ $# -gt 0 ]]; do
+        case "$1" in
+          --id) tid="${2:-}"; shift 2 ;;
+          *) die "unknown option: $1" ;;
+        esac
+      done
+      [[ -n "$tid" ]] || die "--id required"
+      PYTHONPATH="${FLEET_LIB}:${PYTHONPATH:-}" python3 - "$data_dir" "$tid" <<'PY'
+import sys
+from pathlib import Path
+from fleet_server import inbound_tokens
+ok = inbound_tokens.revoke_token(Path(sys.argv[1]), sys.argv[2])
+raise SystemExit(0 if ok else 1)
+PY
+      ;;
+    *)
+      die "usage: land-fleet deployer token issue|list|revoke"
+      ;;
+  esac
+}
+
 timer_status() {
   systemctl is-active forge-fleet-apt-upgrade.timer 2>/dev/null || echo "inactive"
   systemctl status forge-fleet-apt-upgrade.timer --no-pager 2>/dev/null | head -5 || true
@@ -271,6 +342,12 @@ case "$cmd" in
   join) join_mesh "$@" ;;
   health) health ;;
   token) token_cmd "$@" ;;
+  deployer)
+    sub="${1:-}"
+    shift || true
+    [[ "$sub" == "token" ]] || die "usage: land-fleet deployer token issue|list|revoke"
+    deployer_token_cmd "$@"
+    ;;
   -h|--help|help|"") usage ;;
   *) die "unknown command: $cmd (try --help)" ;;
 esac

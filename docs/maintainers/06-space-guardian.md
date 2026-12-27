@@ -7,15 +7,15 @@ Space Guardian is the Fleet daemon loop that reclaims safe disk on Granite witho
 | Tier | Trigger | Actions |
 |------|---------|---------|
 | 0 | Every `FLEET_SPACE_INTERVAL_S` (default 6h) | Rollout backup GC, migration scratch, job-workspaces >7d, Docker builder cache, dangling images, telemetry retention, app GC (`aggressive=false`) |
-| 1 | Disk pressure (`free < 15%` or `< 40 GB` on `/` / Docker / Fleet data) | Unused images `-a` >72h, legacy backup roots, quarantined volumes past TTL, app GC (`aggressive=true`) |
-| 2 | Manual only | Containers, env delete, registered env volumes, `VACUUM FULL` |
+| 1 | Disk pressure (`free < 15%` or `< 40 GB` on `/` / Docker / Fleet data) | Legacy backup roots, quarantined volumes past TTL, app GC (`aggressive=true`). Unused tagged images are **not** auto-pruned. |
+| 2 | Manual only | Containers, env delete, registered env volumes, unused Docker image delete after Storage review, `VACUUM FULL` |
 
 ## API
 
 - `GET /v1/admin/space` — pressure, guardian status, quarantine registry, last/next run
 - `POST /v1/admin/space/run` — body: `tier` (0|1), `dry_run` (default true)
 - `POST /v1/admin/space/approve` — body: `volume_name` — operator approves orphan volume deletion
-- `GET /v1/admin/cleanup-inventory` / `POST /v1/admin/cleanup` — per-target cleanup (Studio Storage page)
+- `GET /v1/admin/cleanup-inventory` / `POST /v1/admin/cleanup` — per-target cleanup (Studio Storage page). Inventory includes item lists for rollout dumps, migration scratch, job workspaces, Docker images (id, created, last container use), and builder cache. Unused-image apply requires `image_ids` from that reviewed list.
 
 ## Orphan volumes
 

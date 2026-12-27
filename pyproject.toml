@@ -1,6 +1,6 @@
 [project]
 name = "forge-fleet"
-version = "0.3.281"
+version = "0.3.282"
 description = "HTTP orchestrator for local Docker (and future remote) Docs Health / tasklet jobs"
 readme = "README.md"
 requires-python = ">=3.11"
@@ -20,7 +20,7 @@ requires = ["setuptools>=61"]
 build-backend = "setuptools.build_meta"
 
 [tool.setuptools]
-packages = ["fleet_server"]
+packages = ["fleet_server", "fleet_server.fleet_deployer"]
 
 [tool.setuptools.package-data]
 fleet_server = [
@@ -31,6 +31,9 @@ fleet_server = [
     "migration_stubs/*.sh",
     "lifecycle_registry.json",
     "fmsbench_bundle/*",
+]
+"fleet_server.fleet_deployer" = [
+    "default_catalog.json",
 ]
 
 [tool.pytest.ini_options]

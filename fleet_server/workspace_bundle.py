@@ -321,44 +321,98 @@ def cleanup_job_workspace(data_dir: Path, job_id: str) -> None:
         shutil.rmtree(jdir, ignore_errors=True)
 
 
-def gc_stale_workspaces(data_dir: Path, db_path: Path, *, max_age_seconds: float = 86400.0) -> int:
-    """Remove stale per-job workspace dirs (orphan or terminal jobs older than max_age)."""
+def _workspace_dir_bytes(path: Path) -> int:
+    total = 0
+    if not path.exists():
+        return 0
+    for child in path.rglob("*"):
+        if child.is_file():
+            try:
+                total += child.stat().st_size
+            except OSError:
+                pass
+    return total
+
+
+def _workspace_stale_reason(row: dict[str, Any] | None, *, now: float, max_age_seconds: float) -> str | None:
+    if row is None:
+        return "orphan_workspace"
+    st = str(row.get("status") or "").lower()
+    if st in ("completed", "failed", "cancelled"):
+        updated = float(row.get("updated") or 0)
+        if now - updated > max_age_seconds:
+            return f"terminal_{st}_older_than_max_age"
+        return None
+    if st == "queued":
+        meta = row.get("meta") if isinstance(row.get("meta"), dict) else {}
+        if meta.get("workspace_upload_required") and meta.get("workspace_state") == "pending_upload":
+            created = float(row.get("created") or row.get("updated") or 0)
+            if created and now - created > max_age_seconds:
+                return "queued_pending_upload_older_than_max_age"
+    return None
+
+
+def list_stale_workspaces(
+    data_dir: Path, db_path: Path, *, max_age_seconds: float = 86400.0
+) -> dict[str, Any]:
+    """List job workspace dirs and mark those eligible for GC."""
     from fleet_server import store
 
     root = data_dir / "job-workspaces"
+    items: list[dict[str, Any]] = []
+    total_bytes = 0
     if not root.is_dir():
-        return 0
-    removed = 0
+        return {"ok": True, "items": items, "bytes": 0}
     now = time.time()
     conn = store.connect(db_path)
     try:
-        for child in root.iterdir():
+        for child in sorted(root.iterdir()):
             if not child.is_dir():
                 continue
             jid = child.name
             if not re.match(r"^[0-9a-f]{32}$", jid):
                 continue
             row = store.get_job(conn, jid)
-            stale = False
-            if row is None:
-                stale = True
-            else:
-                st = str(row.get("status") or "").lower()
-                if st in ("completed", "failed", "cancelled"):
-                    updated = float(row.get("updated") or 0)
-                    if now - updated > max_age_seconds:
-                        stale = True
-                elif st == "queued":
-                    meta = row.get("meta") if isinstance(row.get("meta"), dict) else {}
-                    if meta.get("workspace_upload_required") and meta.get("workspace_state") == "pending_upload":
-                        created = float(row.get("created") or row.get("updated") or 0)
-                        if created and now - created > max_age_seconds:
-                            stale = True
-            if stale:
-                shutil.rmtree(child, ignore_errors=True)
-                removed += 1
+            reason = _workspace_stale_reason(row, now=now, max_age_seconds=max_age_seconds)
+            size = _workspace_dir_bytes(child)
+            total_bytes += size
+            items.append(
+                {
+                    "job_id": jid,
+                    "path": str(child),
+                    "bytes": size,
+                    "status": str((row or {}).get("status") or "missing"),
+                    "updated": (row or {}).get("updated"),
+                    "stale": reason is not None,
+                    "reason": reason or "kept",
+                }
+            )
     finally:
         conn.close()
+    return {"ok": True, "items": items, "bytes": total_bytes}
+
+
+def gc_stale_workspaces(
+    data_dir: Path,
+    db_path: Path,
+    *,
+    max_age_seconds: float = 86400.0,
+    job_ids: list[str] | None = None,
+) -> int:
+    """Remove stale per-job workspace dirs (orphan or terminal jobs older than max_age)."""
+    listed = list_stale_workspaces(data_dir, db_path, max_age_seconds=max_age_seconds)
+    wanted = {str(j).strip() for j in (job_ids or []) if str(j).strip()}
+    removed = 0
+    for row in listed.get("items") or []:
+        if not row.get("stale"):
+            continue
+        jid = str(row.get("job_id") or "")
+        if wanted and jid not in wanted:
+            continue
+        path = Path(str(row.get("path") or ""))
+        if path.is_dir():
+            shutil.rmtree(path, ignore_errors=True)
+            removed += 1
     return removed
 
 

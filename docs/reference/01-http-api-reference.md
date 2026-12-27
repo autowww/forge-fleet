@@ -11,6 +11,7 @@ Feature docs (details beyond this table): [CONTAINER-TEMPLATES.md](../build-201/
 | **none** | No bearer. On `granite.forgedc.net` and `mercury.forgedc.net`, `/admin/` redirects to `login.forgedc.net` and accepts only `info@autowww.org`. Loopback admin stays available without that browser login. |
 | **worker** | `X-Workspace-Worker-Token` (per job). Not `Authorization`. |
 | **bearer** | `Authorization: Bearer <FLEET_BEARER_TOKEN>` when the server’s auth policy requires it. See **Authentication** below. |
+| **deploy:*** | Dedicated fleet-deployer initiator token scopes. The Fleet admin bearer does not grant these. See [fleet-deployer](../operate/fleet-deployer.md). |
 
 ## Routes
 
@@ -78,6 +79,22 @@ Feature docs (details beyond this table): [CONTAINER-TEMPLATES.md](../build-201/
 | PUT | `/v1/admin/forge-market-source-overlay` | bearer | Gzip source overlay tarball for Market Studio dev/prod trees. |
 | POST | `/v1/admin/forge-market-pattern-rollups-backfill` | bearer | Queue pattern cell rollups backfill job. |
 | GET | `/v1/admin/forge-market-pattern-rollups-backfill-log` | bearer | Tail backfill log. |
+| GET | `/v1/fleet-deployer/health` | deploy:read | fleet-deployer liveness. Admin bearer is not enough. |
+| GET | `/v1/fleet-deployer/inventory` | deploy:read | Catalog joined with container types, services, channel, versions. `?peers=1` includes peer inventories. |
+| GET | `/v1/fleet-deployer/compatibility` | deploy:read | `compatible` / `provider_stale` / `breaking_change` / `unknown`. |
+| GET | `/v1/fleet-deployer/catalog` | deploy:read | Opted-in app catalog. |
+| PUT | `/v1/fleet-deployer/catalog` | deploy:admin | Replace catalog. `market-studio` is rejected (`app_not_migrated`). |
+| GET | `/v1/fleet-deployer/plans` | deploy:read | List plans. |
+| POST | `/v1/fleet-deployer/plans` | deploy:plan | Create a plan. Unmigrated apps → `app_not_migrated`. Breaking/unknown → `held`. |
+| GET | `/v1/fleet-deployer/plans/{id}` | deploy:read | Plan record. |
+| GET | `/v1/fleet-deployer/plans/{id}/log` | deploy:read | Plan log. |
+| POST | `/v1/fleet-deployer/plans/{id}/confirm` | deploy:confirm | Body `{"confirm":"CONFIRM BREAKING DEPLOY"}`. |
+| POST | `/v1/fleet-deployer/plans/{id}/execute` | deploy:execute | Run queued plan. **409** if held or slot busy. |
+| POST | `/v1/fleet-deployer/plans/{id}/cancel` | deploy:plan | Cancel a non-running plan. |
+| POST | `/v1/fleet-deployer/plans/{id}/rollback` | deploy:execute | Restore previous runtime stamps. |
+| GET | `/v1/fleet-deployer/tokens` | admin | List inbound tokens (no secrets). |
+| POST | `/v1/fleet-deployer/tokens` | admin | Issue initiator token. Body `label`, `scopes[]`. Raw token returned once. |
+| DELETE | `/v1/fleet-deployer/tokens/{id}` | admin | Revoke initiator token. |
 | POST | `/v1/admin/sync-container-types` | bearer | Refresh `types.json` from packaged defaults. |
 | GET | `/v1/host/processes` | bearer | Top host processes (`limit`, `sort=cpu|mem|pid`); Linux `/proc` sampler. |
 | GET | `/v1/operator/ui-settings` | bearer | Operator UI settings + command recipes + edge checklists (`edge_recipes`). Includes `settings.edge.cache` (no API token), `gateway_edge_cache` from app registrations. |
@@ -162,8 +179,8 @@ Feature docs (details beyond this table): [CONTAINER-TEMPLATES.md](../build-201/
 | POST | `/v1/admin/memory/ensure-running` | bearer | Wake cold target (default `host-ollama`); body `wait_sec`. Used by forge-gateway on Ollama connection failure. |
 | GET | `/v1/admin/capacity/policy` | bearer | Disk + memory policy (`etc/capacity-policy.json`). |
 | PUT | `/v1/admin/capacity/policy` | bearer | Merge-update capacity policy (`space`, `memory` blocks). |
-| GET | `/v1/admin/cleanup-inventory` | bearer | Disk inventory: rollout pg_dump backups, migration scratch, job-workspaces, docker `system df`, protected containers, orphan volumes. |
-| POST | `/v1/admin/cleanup` | bearer | Safe host cleanup (`dry_run` defaults **true**). Targets: `rollout_backups`, `migration_scratch`, `job_workspaces`, `docker_builder`, `docker_images`, `docker_images_unused`, `legacy_backup_roots`, `quarantined_volumes`, `app_gc`. Rejects `containers`, `volumes`, `docker_system_prune`. Returns pre/post operational integrity checks. |
+| GET | `/v1/admin/cleanup-inventory` | bearer | Disk inventory: rollout pg_dump backups, migration scratch, job-workspaces, docker `system df`, protected containers, orphan volumes, plus item lists (`docker_images.candidates`, `docker_builder_cache`, workspace/scratch rows) for Storage review dialogs. |
+| POST | `/v1/admin/cleanup` | bearer | Safe host cleanup (`dry_run` defaults **true**). Targets: `rollout_backups`, `migration_scratch`, `job_workspaces`, `docker_builder`, `docker_images`, `docker_images_unused`, `legacy_backup_roots`, `quarantined_volumes`, `app_gc`. Unused-image delete (`docker_images_unused`, or `docker_images` with `prune_unused_all` / `require_reviewed_ids`) requires reviewed `image_ids`. Space Guardian Tier 1 no longer auto-prunes unused images. Rejects `containers`, `volumes`, `docker_system_prune`. Returns pre/post operational integrity checks. |
 | POST | `/v1/admin/migration-scratch-gc` | bearer | Purge stale migration bundle scratch under `migration-bundles/`. Body: `dry_run` (default false). |
 | GET | `/v1/admin/install-channel` | bearer | `install_channel`, timer active, migration hints. |
 | POST | `/v1/container-services` | bearer | Create managed service (`type_id`, `compose_root`, …). |

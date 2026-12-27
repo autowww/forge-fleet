@@ -67,6 +67,31 @@ def issue_token(
     return token_id, raw
 
 
+def revoke_token(data_dir: Path, token_id: str) -> bool:
+    tid = str(token_id or "").strip()
+    rows = load_tokens(data_dir)
+    kept = [r for r in rows if str(r.get("id") or "") != tid]
+    if len(kept) == len(rows):
+        return False
+    save_tokens(data_dir, kept)
+    return True
+
+
+def public_token_rows(data_dir: Path) -> list[dict[str, Any]]:
+    out: list[dict[str, Any]] = []
+    for row in load_tokens(data_dir):
+        out.append(
+            {
+                "id": row.get("id"),
+                "label": row.get("label"),
+                "scopes": row.get("scopes") or [],
+                "expires": row.get("expires"),
+                "created_at": row.get("created_at"),
+            }
+        )
+    return out
+
+
 def resolve_token(
     data_dir: Path,
     presented: str,

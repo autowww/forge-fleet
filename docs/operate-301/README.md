@@ -30,6 +30,7 @@
 | Host cleanup inventory / apply | **`GET /v1/admin/cleanup-inventory`**, **`POST /v1/admin/cleanup`** — [HTTP API](../reference/01-http-api-reference.md) |
 | Fleet environment provisioning | **[Environments](../operate/environments.md)** · ADR **[Fleet environments](../adr/adr-fleet-environments.md)** |
 | Laptop ↔ Granite admin federation | **[Distributed nodes](../operate/distributed-nodes.md)** |
+| Next-gen multi-app deploy queue | **[fleet-deployer](../operate/fleet-deployer.md)** |
 | Git install channel → apt | **[Migrate installations to apt](../operate/migrate-installations-to-apt.md)** |
 
 ### Granite host runbooks (operator-specific)

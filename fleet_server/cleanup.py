@@ -11,7 +11,15 @@ import time
 from pathlib import Path
 from typing import Any
 
-from fleet_server import app_gateway, docker_gc, migrations as fleet_migrations, volume_quarantine, workspace_bundle
+from fleet_server import (
+    app_gateway,
+    cleanup_inventory_items,
+    docker_gc,
+    docker_inventory,
+    migrations as fleet_migrations,
+    volume_quarantine,
+    workspace_bundle,
+)
 
 # Marker for space_guardian tier-1 enablement.
 run_tier1_targets = True
@@ -278,7 +286,7 @@ def gc_rollout_backups(
     }
 
 
-def docker_inventory() -> dict[str, Any]:
+def docker_inventory_summary() -> dict[str, Any]:
     if shutil.which("docker") is None:
         return {"ok": False, "error": "docker_not_found"}
     try:
@@ -447,22 +455,12 @@ def inventory(data_dir: Path, db_path: Path) -> dict[str, Any]:
     from fleet_server import space_guardian, volume_quarantine
 
     backup_root = backup_root_for(data_dir)
-    scratch = fleet_migrations.gc_stale_migration_scratch(data_dir, db_path, dry_run=True)
     vol_sync = volume_quarantine.refresh_registry(data_dir)
-    return {
+    payload = {
         "ok": True,
         "fleet_data_dir": str(data_dir),
         "rollout_backups": scan_rollout_backups(backup_root),
-        "migration_scratch": {
-            "would_purge": len(scratch.get("purged") or []),
-            "would_free_bytes": scratch.get("bytes_freed", 0),
-            "kept": len(scratch.get("kept") or []),
-        },
-        "job_workspaces": {
-            "path": str(data_dir / "job-workspaces"),
-            "bytes": _dir_bytes(data_dir / "job-workspaces"),
-        },
-        "docker": docker_inventory(),
+        "docker": docker_inventory_summary(),
         "protected_containers": snapshot_protected_containers(),
         "volumes": {
             "orphan_candidates": vol_sync.get("candidates") or [],
@@ -471,6 +469,7 @@ def inventory(data_dir: Path, db_path: Path) -> dict[str, Any]:
         "pressure": space_guardian.detect_pressure(data_dir),
         "app_gc_per_env": fetch_app_gc_per_env(data_dir, aggressive=False),
     }
+    return cleanup_inventory_items.attach_item_lists(data_dir, db_path, payload)
 
 
 def _validate_targets(targets: dict[str, Any]) -> str | None:
@@ -527,16 +526,28 @@ def run_cleanup(data_dir: Path, db_path: Path, body: dict[str, Any]) -> dict[str
     if "job_workspaces" in targets:
         jw = targets.get("job_workspaces") or {}
         max_days = float((jw.get("max_age_days") if isinstance(jw, dict) else None) or 7)
+        listed = workspace_bundle.list_stale_workspaces(
+            data_dir, db_path, max_age_seconds=max_days * 86400.0
+        )
+        stale = [row for row in (listed.get("items") or []) if row.get("stale")]
+        job_ids = jw.get("job_ids") if isinstance(jw, dict) else None
+        require_reviewed = bool(jw.get("require_reviewed_ids")) if isinstance(jw, dict) else False
         if dry_run:
             results["job_workspaces"] = {
                 "ok": True,
                 "dry_run": True,
                 "max_age_days": max_days,
-                "note": "workspace_gc_runs_on_apply_only",
+                "candidates": stale,
+                "items": listed.get("items") or [],
             }
         else:
+            if require_reviewed and not (isinstance(job_ids, list) and job_ids):
+                return {"ok": False, "error": "reviewed_job_ids_required"}
             n = workspace_bundle.gc_stale_workspaces(
-                data_dir, db_path, max_age_seconds=max_days * 86400.0
+                data_dir,
+                db_path,
+                max_age_seconds=max_days * 86400.0,
+                job_ids=[str(j) for j in job_ids] if isinstance(job_ids, list) else None,
             )
             results["job_workspaces"] = {"ok": True, "dry_run": False, "removed": n}
 
@@ -546,9 +557,20 @@ def run_cleanup(data_dir: Path, db_path: Path, body: dict[str, Any]) -> dict[str
             (db_cfg.get("until_hours") if isinstance(db_cfg, dict) else None)
             or docker_gc.docker_builder_prune_hours()
         )
+        cache_ids = db_cfg.get("cache_ids") if isinstance(db_cfg, dict) else None
+        require_reviewed = bool(db_cfg.get("require_reviewed_ids")) if isinstance(db_cfg, dict) else False
+        listed_cache = docker_inventory.list_builder_cache()
         if dry_run:
-            results["docker_builder"] = {"ok": True, "dry_run": True, "would_prune_hours": hours}
+            results["docker_builder"] = {
+                "ok": True,
+                "dry_run": True,
+                "would_prune_hours": hours,
+                "candidates": listed_cache.get("candidates") or [],
+                "records": listed_cache.get("records") or [],
+            }
         else:
+            if require_reviewed and not (isinstance(cache_ids, list) and cache_ids):
+                return {"ok": False, "error": "reviewed_cache_ids_required"}
             results["docker_builder"] = docker_gc.prune_docker_builder_cache(hours=hours)
 
     if "docker_images" in targets:
@@ -556,6 +578,11 @@ def run_cleanup(data_dir: Path, db_path: Path, body: dict[str, Any]) -> dict[str
         hours = float((di.get("until_hours") if isinstance(di, dict) else None) or 168)
         prune_unused_all = bool(di.get("prune_unused_all")) if isinstance(di, dict) else False
         prune_dangling = bool(di.get("prune_dangling", True)) if isinstance(di, dict) else True
+        image_ids = di.get("image_ids") if isinstance(di, dict) else None
+        require_reviewed = bool(di.get("require_reviewed_ids")) if isinstance(di, dict) else False
+        listed_images = docker_inventory.list_docker_images(
+            until_hours=hours, unused_all=prune_unused_all or require_reviewed
+        )
         if dry_run:
             results["docker_images"] = {
                 "ok": True,
@@ -563,30 +590,41 @@ def run_cleanup(data_dir: Path, db_path: Path, body: dict[str, Any]) -> dict[str
                 "would_prune_dangling": prune_dangling,
                 "would_prune_unused_all": prune_unused_all,
                 "until_hours": hours,
+                "candidates": listed_images.get("candidates") or [],
             }
+        elif require_reviewed or prune_unused_all:
+            if not (isinstance(image_ids, list) and image_ids):
+                return {"ok": False, "error": "reviewed_image_ids_required"}
+            results["docker_images"] = docker_inventory.remove_images_by_ids(
+                [str(i) for i in image_ids],
+                protected_image_ids=set(preflight.get("running_image_ids") or []),
+            )
         else:
             results["docker_images"] = docker_gc.prune_docker_images_safe(
                 hours=hours,
                 prune_dangling=prune_dangling,
-                prune_unused_all=prune_unused_all,
+                prune_unused_all=False,
                 protected_image_ids=set(preflight.get("running_image_ids") or []),
             )
 
     if "docker_images_unused" in targets:
         diu = targets.get("docker_images_unused") or {}
         hours = float((diu.get("until_hours") if isinstance(diu, dict) else None) or 72)
+        image_ids = diu.get("image_ids") if isinstance(diu, dict) else None
+        listed_images = docker_inventory.list_docker_images(until_hours=hours, unused_all=True)
         if dry_run:
             results["docker_images_unused"] = {
                 "ok": True,
                 "dry_run": True,
                 "would_prune_unused_all": True,
                 "until_hours": hours,
+                "candidates": listed_images.get("candidates") or [],
             }
         else:
-            results["docker_images_unused"] = docker_gc.prune_docker_images_safe(
-                hours=hours,
-                prune_dangling=False,
-                prune_unused_all=True,
+            if not (isinstance(image_ids, list) and image_ids):
+                return {"ok": False, "error": "reviewed_image_ids_required"}
+            results["docker_images_unused"] = docker_inventory.remove_images_by_ids(
+                [str(i) for i in image_ids],
                 protected_image_ids=set(preflight.get("running_image_ids") or []),
             )
 

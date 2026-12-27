@@ -16,6 +16,11 @@ Scope = Literal[
     "read:links",
     "mesh:advise",
     "workspace",
+    "deploy:read",
+    "deploy:plan",
+    "deploy:execute",
+    "deploy:confirm",
+    "deploy:admin",
 ]
 
 
@@ -269,6 +274,77 @@ ROUTE_SPECS: tuple[RouteSpec, ...] = (
         "mutate",
         "edge_cache_sync",
     ),
+    RouteSpec(_p("/v1/fleet-deployer/health"), frozenset({"GET"}), "deploy:read", "read", "deployer_health"),
+    RouteSpec(_p("/v1/fleet-deployer/inventory"), frozenset({"GET"}), "deploy:read", "read", "deployer_inventory"),
+    RouteSpec(
+        _p("/v1/fleet-deployer/compatibility"),
+        frozenset({"GET"}),
+        "deploy:read",
+        "read",
+        "deployer_compatibility",
+    ),
+    RouteSpec(_p("/v1/fleet-deployer/catalog"), frozenset({"GET"}), "deploy:read", "read", "deployer_catalog_get"),
+    RouteSpec(_p("/v1/fleet-deployer/catalog"), frozenset({"PUT"}), "deploy:admin", "mutate", "deployer_catalog_put"),
+    RouteSpec(_p("/v1/fleet-deployer/plans"), frozenset({"GET"}), "deploy:read", "read", "deployer_plans_list"),
+    RouteSpec(_p("/v1/fleet-deployer/plans"), frozenset({"POST"}), "deploy:plan", "mutate", "deployer_plans_create"),
+    RouteSpec(
+        _p("/v1/fleet-deployer/plans/[^/]+"),
+        frozenset({"GET"}),
+        "deploy:read",
+        "read",
+        "deployer_plan_get",
+    ),
+    RouteSpec(
+        _p("/v1/fleet-deployer/plans/[^/]+/log"),
+        frozenset({"GET"}),
+        "deploy:read",
+        "read",
+        "deployer_plan_log",
+    ),
+    RouteSpec(
+        _p("/v1/fleet-deployer/plans/[^/]+/confirm"),
+        frozenset({"POST"}),
+        "deploy:confirm",
+        "mutate",
+        "deployer_plan_confirm",
+    ),
+    RouteSpec(
+        _p("/v1/fleet-deployer/plans/[^/]+/execute"),
+        frozenset({"POST"}),
+        "deploy:execute",
+        "mutate",
+        "deployer_plan_execute",
+    ),
+    RouteSpec(
+        _p("/v1/fleet-deployer/plans/[^/]+/cancel"),
+        frozenset({"POST"}),
+        "deploy:plan",
+        "mutate",
+        "deployer_plan_cancel",
+    ),
+    RouteSpec(
+        _p("/v1/fleet-deployer/plans/[^/]+/rollback"),
+        frozenset({"POST"}),
+        "deploy:execute",
+        "mutate",
+        "deployer_plan_rollback",
+    ),
+    RouteSpec(_p("/v1/fleet-deployer/tokens"), frozenset({"GET"}), "admin", "read", "deployer_tokens_list"),
+    RouteSpec(_p("/v1/fleet-deployer/tokens"), frozenset({"POST"}), "admin", "mutate", "deployer_tokens_issue"),
+    RouteSpec(
+        _p("/v1/fleet-deployer/tokens/[^/]+"),
+        frozenset({"DELETE"}),
+        "admin",
+        "mutate",
+        "deployer_tokens_revoke",
+    ),
+    RouteSpec(
+        _p("/v1/fleet-deployer/runtime/[^/]+"),
+        frozenset({"GET"}),
+        "deploy:read",
+        "read",
+        "deployer_runtime",
+    ),
     RouteSpec(
         _p("/v1/services/[^/]+/vision"),
         frozenset({"GET"}),
@@ -309,6 +385,12 @@ def scope_for_path(path: str, method: str) -> Scope:
     spec = match_route(path, method)
     if spec is not None:
         return spec.scope
+    if path.startswith("/v1/fleet-deployer/tokens"):
+        return "admin"
+    if path.startswith("/v1/fleet-deployer"):
+        if method.upper() in {"POST", "PUT", "DELETE", "PATCH"}:
+            return "deploy:plan"
+        return "deploy:read"
     if path.startswith("/v1/admin/"):
         return "admin"
     if path.startswith("/v1/"):

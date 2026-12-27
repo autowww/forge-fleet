@@ -117,7 +117,7 @@ Check **`GET /v1/container-templates/status`**; docker buildx present (**[Contai
 | | |
 | --- | --- |
 | **Fast checks** | `GET /v1/admin/cleanup-inventory` (rollout backups, docker cache, scratch) |
-| **Mitigation** | `POST /v1/admin/cleanup` with `dry_run: true` first; then apply `rollout_backups` (keep ≥3 prod), `docker_builder`, `docker_images` (dangling only). Does **not** stop containers or prune volumes. |
+| **Mitigation** | `POST /v1/admin/cleanup` with `dry_run: true` first; then apply `rollout_backups` (keep ≥3 prod), `docker_builder`, `docker_images` (dangling only unless reviewed `image_ids` are supplied). Unused tagged images are operator-confirmed from Storage. Does **not** stop containers or prune volumes. |
 | **Prevent** | alarms on **`FLEET_DATA_DIR`** free space; post-rollout backup retention via cleanup API |
 
 ### Caddy / TLS failure

@@ -1,0 +1,17 @@
+{
+  "schema_version": 1,
+  "apps": [
+    {
+      "app_id": "dummy-deployer",
+      "host": "local",
+      "environment": "test",
+      "runtime_kind": "compose",
+      "deploy_channel": "compose",
+      "health_url": "",
+      "version_probe": "runtime",
+      "requires": [],
+      "backup": { "enabled": false },
+      "notes": "Opt-in dummy app for fleet-deployer. Market Studio is not migrated."
+    }
+  ]
+}
