@@ -87,6 +87,15 @@ def test_rollout_script_recovers_non_git_fallback() -> None:
     assert "replacing non-git forge-market path" in text
 
 
+def test_rollout_script_recreates_postgres_when_image_changes() -> None:
+    script = Path(__file__).resolve().parents[1] / "scripts" / "rollout-forge-market-studio.sh"
+    text = script.read_text(encoding="utf-8")
+    assert "pulling postgres image" in text
+    assert "recreating postgres container" in text
+    assert "--force-recreate postgres" in text
+    assert "docker volume rm" not in text
+
+
 def test_rollout_script_starts_market_app_without_recreating_postgres() -> None:
     script = Path(__file__).resolve().parents[1] / "scripts" / "rollout-forge-market-studio.sh"
     text = script.read_text(encoding="utf-8")

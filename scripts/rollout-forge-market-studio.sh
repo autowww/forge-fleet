@@ -843,14 +843,42 @@ build_market_app_image() {
   fi
 }
 
+_compose_postgres_image() {
+  local -a files=("$@")
+  local image
+  image="$(compose "${files[@]}" config --images 2>/dev/null | awk '/pgvector\/pgvector:/{print; exit}')"
+  if [[ -z "$image" ]]; then
+    image="$(awk '/^[[:space:]]*image:[[:space:]]*pgvector\/pgvector:/{print $2; exit}' "${MARKET_STUDIO_ROOT}/compose.yaml")"
+  fi
+  printf '%s' "$image"
+}
+
 start_postgres_service() {
   cd "$MARKET_STUDIO_ROOT"
   local -a files
   compose_file_args files
   local pg_container="${FORGE_MARKET_PG_CONTAINER:-forge-market-postgres}"
+  local app_container="${FORGE_MARKET_APP_CONTAINER:-forge-market-app}"
+  local desired_image desired_id running_id
+  desired_image="$(_compose_postgres_image "${files[@]}")"
+  if [[ -n "$desired_image" ]]; then
+    log "pulling postgres image ${desired_image}"
+    docker pull "$desired_image"
+    desired_id="$(docker image inspect --format '{{.Id}}' "$desired_image")"
+  fi
   if docker inspect "$pg_container" &>/dev/null; then
-    log "postgres container ${pg_container} already exists — starting if stopped"
-    docker start "$pg_container" 2>/dev/null || true
+    running_id="$(docker inspect --format '{{.Image}}' "$pg_container")"
+    if [[ -n "${desired_id:-}" && "$running_id" != "$desired_id" ]]; then
+      log "recreating postgres container ${pg_container} for image change"
+      if docker inspect "$app_container" &>/dev/null; then
+        log "stopping market-app before postgres image recreate"
+        docker stop "$app_container" 2>/dev/null || true
+      fi
+      compose "${files[@]}" up -d --no-deps --force-recreate postgres
+    else
+      log "postgres container ${pg_container} already exists — starting if stopped"
+      docker start "$pg_container" 2>/dev/null || true
+    fi
   else
     log "starting postgres service"
     compose "${files[@]}" up -d postgres
