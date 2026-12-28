@@ -401,13 +401,13 @@ def gc_stale_workspaces(
 ) -> int:
     """Remove stale per-job workspace dirs (orphan or terminal jobs older than max_age)."""
     listed = list_stale_workspaces(data_dir, db_path, max_age_seconds=max_age_seconds)
-    wanted = {str(j).strip() for j in (job_ids or []) if str(j).strip()}
+    wanted = None if job_ids is None else {str(j).strip() for j in job_ids if str(j).strip()}
     removed = 0
     for row in listed.get("items") or []:
         if not row.get("stale"):
             continue
         jid = str(row.get("job_id") or "")
-        if wanted and jid not in wanted:
+        if wanted is not None and jid not in wanted:
             continue
         path = Path(str(row.get("path") or ""))
         if path.is_dir():

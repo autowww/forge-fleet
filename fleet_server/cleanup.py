@@ -541,7 +541,7 @@ def run_cleanup(data_dir: Path, db_path: Path, body: dict[str, Any]) -> dict[str
                 "items": listed.get("items") or [],
             }
         else:
-            if require_reviewed and not (isinstance(job_ids, list) and job_ids):
+            if require_reviewed and not isinstance(job_ids, list):
                 return {"ok": False, "error": "reviewed_job_ids_required"}
             n = workspace_bundle.gc_stale_workspaces(
                 data_dir,
