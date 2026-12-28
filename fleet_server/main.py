@@ -1467,6 +1467,14 @@ class FleetHandler(BaseHTTPRequestHandler):
             out = fleet_cleanup.inventory(self._data_dir(), self.server.db_path)
             self._send(200, out)
             return
+        if path == "/v1/admin/storage-report":
+            if not self._auth_ok():
+                self._send_unauthorized()
+                return
+            from fleet_server.storage_report import storage_report
+
+            self._send(200, storage_report(self._data_dir(), self.server.db_path))
+            return
         if path == "/v1/admin/guardian" or path.startswith("/v1/admin/guardian/"):
             if not self._auth_ok():
                 self._send_unauthorized()
