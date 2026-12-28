@@ -339,7 +339,7 @@ EOF
     set -a && source "$GRANITE_MARKET_ENV" && set +a
   fi
   _fleet_url_from_host="${FORGE_FLEET_BASE_URL:-}"
-  _fleet_token_from_host="${FORGE_FLEET_BEARER_TOKEN:-}"
+  _fleet_token_from_host="${FORGE_FLEET_BEARER_TOKEN:-${FLEET_BEARER_TOKEN:-}}"
   _root_override="${FORGE_MARKET_ROOT:-}"
   _dockerfile_override="${FORGE_MARKET_DOCKERFILE:-}"
   # shellcheck disable=SC1091
@@ -431,6 +431,19 @@ EOF
     if [[ -z "${FORGE_FLEET_BEARER_TOKEN:-}" && -n "${_fleet_token_from_host:-}" ]]; then
       export FORGE_FLEET_BEARER_TOKEN="${_fleet_token_from_host}"
     fi
+    if [[ -z "${FORGE_FLEET_BEARER_TOKEN:-}" && -n "${FLEET_BEARER_TOKEN:-}" ]]; then
+      export FORGE_FLEET_BEARER_TOKEN="${FLEET_BEARER_TOKEN}"
+    fi
+    if [[ -z "${FORGE_FLEET_BEARER_TOKEN:-}" ]]; then
+      local fleet_env="${XDG_CONFIG_HOME:-$HOME/.config}/forge-fleet/forge-fleet.env"
+      if [[ -f "$fleet_env" ]]; then
+        local fleet_tok
+        fleet_tok="$(grep -E '^(FORGE_FLEET_BEARER_TOKEN|FLEET_BEARER_TOKEN)=' "$fleet_env" | tail -n 1 | cut -d= -f2- | tr -d '"' | tr -d "'")"
+        if [[ -n "$fleet_tok" ]]; then
+          export FORGE_FLEET_BEARER_TOKEN="$fleet_tok"
+        fi
+      fi
+    fi
     if [[ -z "${FORGE_FLEET_BASE_URL:-}" && -n "${_fleet_url_from_host:-}" ]]; then
       export FORGE_FLEET_BASE_URL="${_fleet_url_from_host}"
     fi
@@ -443,6 +456,23 @@ EOF
       log "market studio fleet auth persisted (bearer present, value not logged)"
     else
       log "WARN: FORGE_FLEET_BEARER_TOKEN unset; news extraction cannot queue from the studio container"
+    fi
+    if [[ -z "${FORGE_MLX_BEARER:-}" ]]; then
+      local mlx_env="${XDG_CONFIG_HOME:-$HOME/.config}/forge-mlx/forge-mlx.env"
+      if [[ -f "$mlx_env" ]]; then
+        local mlx_tok mlx_url
+        mlx_tok="$(grep -E '^FORGE_MLX_BEARER=' "$mlx_env" | tail -n 1 | cut -d= -f2- | tr -d '"' | tr -d "'")"
+        mlx_url="$(grep -E '^FORGE_MLX_BASE_URL=' "$mlx_env" | tail -n 1 | cut -d= -f2- | tr -d '"' | tr -d "'")"
+        [[ -n "$mlx_tok" ]] && export FORGE_MLX_BEARER="$mlx_tok"
+        [[ -n "$mlx_url" ]] && export FORGE_MLX_BASE_URL="$mlx_url"
+      fi
+    fi
+    if [[ -n "${FORGE_MLX_BEARER:-}" ]]; then
+      _persist_compose_env_key FORGE_MLX_BEARER "${FORGE_MLX_BEARER}"
+      _persist_compose_env_key FORGE_MLX_BASE_URL "${FORGE_MLX_BASE_URL:-https://mlx.forgedc.net}"
+      log "market studio MLX auth persisted (bearer present, value not logged)"
+    else
+      log "WARN: FORGE_MLX_BEARER unset; Storage cannot read MLX from the studio container"
     fi
   fi
 }
