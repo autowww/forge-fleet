@@ -450,6 +450,10 @@ EOF
     _fleet_url="${FORGE_FLEET_BASE_URL:-http://host.docker.internal:18766}"
     _fleet_url="${_fleet_url//127.0.0.1/host.docker.internal}"
     _fleet_url="${_fleet_url//localhost/host.docker.internal}"
+    # Fleet on Granite binds loopback only, so the Market container must call the public origin.
+    if [[ "$_fleet_url" == *"host.docker.internal"* || "$_fleet_url" == *"127.0.0.1"* || "$_fleet_url" == *"localhost"* ]]; then
+      _fleet_url="https://granite.forgedc.net"
+    fi
     _persist_compose_env_key FORGE_FLEET_BASE_URL "${_fleet_url}"
     if [[ -n "${FORGE_FLEET_BEARER_TOKEN:-}" ]]; then
       _persist_compose_env_key FORGE_FLEET_BEARER_TOKEN "${FORGE_FLEET_BEARER_TOKEN}"
@@ -895,8 +899,8 @@ check_needs_image_rebuild() {
       log "market-app missing Fleet bearer — image rebuild/restart required"
       return 0
     fi
-    if grep -qE '^FORGE_FLEET_BASE_URL=.*(127\.0\.0\.1|localhost)' <<<"$container_env"; then
-      log "market-app Fleet URL is loopback — image rebuild/restart required"
+    if grep -qE '^FORGE_FLEET_BASE_URL=.*(127\.0\.0\.1|localhost|host\.docker\.internal)' <<<"$container_env"; then
+      log "market-app Fleet URL is not reachable from the container — image rebuild/restart required"
       return 0
     fi
     if [[ -n "${FORGE_MLX_BEARER:-}" ]] && ! grep -qE '^FORGE_MLX_BEARER=.+' <<<"$container_env"; then
