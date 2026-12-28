@@ -889,6 +889,20 @@ check_needs_image_rebuild() {
     --format='{{index .Config.Labels "forge.market.reqs_hash"}}' 2>/dev/null || true)"
   target_hash="$(_requirements_fingerprint)"
   if [[ -n "$current_hash" && -n "$target_hash" && "$current_hash" == "$target_hash" ]]; then
+    local container_env
+    container_env="$(docker inspect "$container" --format='{{range .Config.Env}}{{println .}}{{end}}' 2>/dev/null || true)"
+    if ! grep -qE '^FORGE_FLEET_BEARER_TOKEN=.+' <<<"$container_env"; then
+      log "market-app missing Fleet bearer — image rebuild/restart required"
+      return 0
+    fi
+    if grep -qE '^FORGE_FLEET_BASE_URL=.*(127\.0\.0\.1|localhost)' <<<"$container_env"; then
+      log "market-app Fleet URL is loopback — image rebuild/restart required"
+      return 0
+    fi
+    if [[ -n "${FORGE_MLX_BEARER:-}" ]] && ! grep -qE '^FORGE_MLX_BEARER=.+' <<<"$container_env"; then
+      log "market-app missing MLX bearer — image rebuild/restart required"
+      return 0
+    fi
     log "reqs fingerprint unchanged (${target_hash}) — source-only deploy"
     return 1
   fi

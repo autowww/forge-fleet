@@ -76,6 +76,20 @@ def test_cold_token_is_secret_and_https_url_is_required(cfg: Path) -> None:
     assert keys["FORGE_COLD_NEWS_DATA_TOKEN"]["set"] is True and "value" not in keys["FORGE_COLD_NEWS_DATA_TOKEN"]
 
 
+def test_mlx_bearer_is_secret_and_https_url_is_required(cfg: Path) -> None:
+    token = "C" * 32
+    code, out = forge_market_env.update(
+        {"set": {"FORGE_MLX_BASE_URL": "https://mlx.forgedc.net", "FORGE_MLX_BEARER": token}}
+    )
+    assert code == 200
+    assert token not in repr(out) and token not in repr(forge_market_env.status())
+    keys = forge_market_env.status()["keys"]
+    assert keys["FORGE_MLX_BASE_URL"]["value"] == "https://mlx.forgedc.net"
+    assert keys["FORGE_MLX_BEARER"]["set"] is True and "value" not in keys["FORGE_MLX_BEARER"]
+    bad, err = forge_market_env.update({"set": {"FORGE_MLX_BASE_URL": "http://mlx.forgedc.net"}})
+    assert bad == 400 and err["error"] == "invalid_value"
+
+
 def test_replacing_and_unsetting_a_key(cfg: Path) -> None:
     forge_market_env.update({"set": {"FORGE_ECOSYSTEM_SOURCE": "git"}})
     forge_market_env.update({"set": {"FORGE_ECOSYSTEM_SOURCE": "broker"}})

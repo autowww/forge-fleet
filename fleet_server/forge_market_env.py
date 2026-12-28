@@ -41,12 +41,15 @@ ALLOWED_KEYS: dict[str, Callable[[str], bool]] = {
     "FORGE_COLD_MARKET_DATA_TOKEN": _cold_token,
     "FORGE_COLD_NEWS_SPACE_ID": _cold_id,
     "FORGE_COLD_NEWS_DATA_TOKEN": _cold_token,
+    "FORGE_MLX_BASE_URL": _https_url,
+    "FORGE_MLX_BEARER": lambda v: bool(re.fullmatch(r"[A-Za-z0-9._~+/=-]{16,200}", v)),
 }
 SECRET_KEYS = {
     "FORGE_ECOSYSTEM_BROKER_TOKEN",
     "FORGE_COLD_DATA_TOKEN",
     "FORGE_COLD_MARKET_DATA_TOKEN",
     "FORGE_COLD_NEWS_DATA_TOKEN",
+    "FORGE_MLX_BEARER",
 }
 
 _lock = threading.Lock()
