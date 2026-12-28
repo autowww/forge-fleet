@@ -220,7 +220,7 @@ Reproduce a migrator failure read-only with the `plan` subcommand through a Flee
 
 ## NLP tone and pgvector (FM-NLP-001)
 
-Compose image is `pgvector/pgvector:pg16` (`deploy/forge-market-studio/compose.yaml`). Granite overlay enables `FORGE_MARKET_NARRATIVE_TONE=1` and `FORGE_MARKET_NARRATIVE_EMBED=1` by default; `FORGE_MARKET_NARRATIVE_ENCODER` stays `0` until the ONNX artifact and `fm_nlp_gpu_worker` template are on the host. Rollout is still `POST /v1/admin/forge-market-studio-rollout` (no SSH). The first start runs `CREATE EXTENSION vector` from `migrate_narrative_nlp`.
+Compose image is pinned to `pgvector/pgvector:1.0.0-pg16-trixie` (`deploy/forge-market-studio/compose.yaml`) so the container stays on Debian 13 / glibc 2.41. `shm_size` is `1gb`. Rollout pulls that image and recreates only the Postgres container when the image id changes; volume `forge_market_studio_pgdata` is kept. Do not use the floating `pg16` tag. Granite overlay enables `FORGE_MARKET_NARRATIVE_TONE=1` and `FORGE_MARKET_NARRATIVE_EMBED=1` by default; `FORGE_MARKET_NARRATIVE_ENCODER` stays `0` until the ONNX artifact and `fm_nlp_gpu_worker` template are on the host. Rollout is still `POST /v1/admin/forge-market-studio-rollout` (no SSH). The first start runs `CREATE EXTENSION vector` from `migrate_narrative_nlp`. Do not run `ALTER EXTENSION vector UPDATE` as part of the image pin.
 
 ## Forbidden on Granite SSH
 

@@ -2,6 +2,8 @@
 
 Apply NVDA-benchmark GUC packages to `forge-market-postgres` without SSH file surgery when Fleet has synced [forge-market-studio compose](../../../deploy/forge-market-studio/compose.yaml).
 
+Postgres image is pinned to `pgvector/pgvector:1.0.0-pg16-trixie` with `shm_size: 1gb`. A Market Studio rollout recreates the Postgres container when that image id changes and keeps volume `forge_market_studio_pgdata`.
+
 ## Files (deploy tree)
 
 | File | Role |
