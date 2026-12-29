@@ -17,6 +17,8 @@ def test_get_market_studio_spec() -> None:
     assert spec.script.endswith("rollout-forge-market-studio.sh")
     assert spec.supports_source_overlay is True
     assert "confirm_dictionary_drops" in spec.overrides
+    assert "forge_market_confirm_narrative_llm_status_dict" in spec.overrides
+    assert "forge_market_confirm_ingest_artifact_status_dict" in spec.overrides
 
 
 def test_flow_service_id_maps_rollout_flow() -> None:
