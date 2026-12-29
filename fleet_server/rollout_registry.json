@@ -51,7 +51,10 @@
         "forge_market_confirm_narrative_obs_dict": "FORGE_MARKET_CONFIRM_NARRATIVE_OBS_DICT",
         "forge_market_confirm_stock_prices_ticker_id": "FORGE_MARKET_CONFIRM_STOCK_PRICES_TICKER_ID",
         "forge_market_confirm_kpi_obs_dict": "FORGE_MARKET_CONFIRM_KPI_OBS_DICT",
-        "forge_market_confirm_ingest_artifact_status_dict": "FORGE_MARKET_CONFIRM_INGEST_ARTIFACT_STATUS_DICT"
+        "forge_market_confirm_ingest_artifact_status_dict": "FORGE_MARKET_CONFIRM_INGEST_ARTIFACT_STATUS_DICT",
+        "forge_market_confirm_expand_text_drops": "FORGE_MARKET_CONFIRM_EXPAND_TEXT_DROPS",
+        "forge_market_confirm_stock_prices_ticker_drop": "FORGE_MARKET_CONFIRM_STOCK_PRICES_TICKER_DROP",
+        "forge_market_confirm_kpi_obs_text_drop": "FORGE_MARKET_CONFIRM_KPI_OBS_TEXT_DROP"
       },
       "confirm_gates": {
         "confirm_dictionary_drops": {

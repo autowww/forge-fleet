@@ -1485,6 +1485,9 @@ run_postgres_schema_migrate() {
     FORGE_MARKET_CONFIRM_STOCK_PRICES_TICKER_ID \
     FORGE_MARKET_CONFIRM_KPI_OBS_DICT \
     FORGE_MARKET_CONFIRM_INGEST_ARTIFACT_STATUS_DICT \
+    FORGE_MARKET_CONFIRM_EXPAND_TEXT_DROPS \
+    FORGE_MARKET_CONFIRM_STOCK_PRICES_TICKER_DROP \
+    FORGE_MARKET_CONFIRM_KPI_OBS_TEXT_DROP \
     FORGE_MARKET_PERIOD_COMPLETION_V3; do
     if [[ -n "${!confirm_key:-}" ]]; then
       log "gated migrate confirm: ${confirm_key}=${!confirm_key}"

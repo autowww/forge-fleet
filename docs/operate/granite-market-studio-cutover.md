@@ -82,6 +82,8 @@ Operator HTTP surface (local studio-server only):
 
    **Env-gated expand m124–m129:** set `run_schema_migrate: true` and the six confirm keys `forge_market_confirm_narrative_llm_status_dict`, `forge_market_confirm_filings_form_dict`, `forge_market_confirm_narrative_obs_dict`, `forge_market_confirm_stock_prices_ticker_id`, `forge_market_confirm_kpi_obs_dict`, and `forge_market_confirm_ingest_artifact_status_dict`. `auto` skips these because they are contract-pending, not online-pending.
 
+   **Env-gated contract m130–m132:** after expand parity, set `forge_market_confirm_expand_text_drops`, `forge_market_confirm_stock_prices_ticker_drop`, and `forge_market_confirm_kpi_obs_text_drop` with `run_schema_migrate: true`.
+
    **Large harvest backlog:** set catch-up env in the stack `.env` before rollout (`FORGE_MARKET_ASYNC_ROLLUP=1`, `FORGE_MARKET_HARVEST_DERIVE_ON_UPLOAD=0`, `FORGE_MARKET_STUDIO_PRIORITY_WORKERS=8`), or pass `"forge_market_harvest_catch_up": "1"` on this POST (Fleet persists compose `.env` during rollout). See `forge-market/docs/operate/ibgw-harvest-speed.md` (Catch-up drain profile). Restore derive-on-upload after the queue drains.
 
    **SEC filing intelligence flags (FM-SEC-FIC-001):** `FORGE_MARKET_SEC_FIC_UI` / `FORGE_MARKET_SEC_FIC_ANALYZE` default `0` in the stack compose. Flip them either by adding the lines to `~/.config/forge-fleet/forge-market-granite.env` (sourced on non-dev rollouts and persisted to compose `.env`) or by passing `"forge_market_sec_fic_ui": "1"` / `"forge_market_sec_fic_analyze": "1"` on this POST. A `forge_market_skip_build: true` rollout is enough to recreate the container with the new env (Fleet ≥ 0.3.145).
