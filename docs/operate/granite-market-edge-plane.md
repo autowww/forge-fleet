@@ -2,7 +2,7 @@
 
 Session-bound **TradingView** harvest runs on the **Granite Fleet host OS**, not inside `market-app`.
 
-**Workstation-only (not Granite):** IB Gateway (read-only `:4001`), Flex Playwright ensure (operator Edge).
+**Workstation-only (not Granite):** Flex Playwright ensure (operator Edge). IB Gateway runs on Mercury. Studio reaches it only through Granite.
 
 ## Components
 
@@ -26,7 +26,7 @@ Profile path default: `~/.config/microsoft-edge-granite-market` — **never** co
 2. Open Fleet CDP stream for the Granite profile and sign into TradingView
 3. Set Flex/LLM secrets in `deploy/forge-market-studio/.env` and restart `market-app`
 
-**IB Gateway:** install and log in on the **analyst laptop** (`~/Jts/ibgateway`, Read-Only API `:4001`). Sync while Studio is online locally or via `--ui-remote` (Gateway routes proxy to local `:9792`).
+**IB Gateway:** log in `gw1` on Mercury. Studio live IBKR routes relay to Granite. Granite calls `https://mercury.forgedc.net/v1/app-gateways/ibgw` with the Granite service bearer after checking the `info@autowww.org` session.
 
 **Flex Client Portal setup:** use Studio Flex ensure on the **laptop** operator Edge.
 
