@@ -317,8 +317,16 @@ def evaluate(
             return GuardDecision(allow=True)
 
         from fleet_server.market_studio_login import is_market_gateway_admin_path, is_market_gateway_path
+        from fleet_server.cold_storage_gateway import is_cold_gateway_path
 
         if is_market_gateway_path(path) and not is_market_gateway_admin_path(path, method):
+            if not _take_bucket(state, source, "proxy", now, LIMITS["proxy"]):
+                dec = GuardDecision(allow=False, http_code=429, body={"ok": False, "error": "rate_limited"})
+                return _observe(dec, mode)
+            auth = AuthContext(ok=True, scopes=frozenset({"proxy"}), is_admin=False, source=source)
+            return GuardDecision(allow=True, auth=auth)
+
+        if is_cold_gateway_path(path):
             if not _take_bucket(state, source, "proxy", now, LIMITS["proxy"]):
                 dec = GuardDecision(allow=False, http_code=429, body={"ok": False, "error": "rate_limited"})
                 return _observe(dec, mode)

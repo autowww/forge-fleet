@@ -551,6 +551,9 @@ class FleetHandler(BaseHTTPRequestHandler):
                     headers=self.headers,
                     fleet_expected=fleet_expected,
                 )
+            elif service_id == "cold-storage":
+                forward_client_auth = True
+                inject_upstream_bearer = False
             status, headers, payload = app_gateway.proxy(
                 rec,
                 method=method,
@@ -640,6 +643,38 @@ class FleetHandler(BaseHTTPRequestHandler):
         m = re.match(r"Bearer\s+(.+)", auth, re.I)
         got = (m.group(1) if m else "").strip()
         return got == str(exp).strip()
+
+    def _cold_storage_caller_ok(self, path: str, method: str) -> bool:
+        from fleet_server import cold_storage_gateway
+
+        if cold_storage_gateway.cold_gateway_health_path(path) and method.upper() in {"GET", "HEAD"}:
+            return True
+        if not cold_storage_gateway.is_cold_gateway_path(path):
+            return False
+        if self._fleet_bearer_ok():
+            return True
+        return cold_storage_gateway.caller_has_authorization(self.headers)
+
+    def _proxy_cold_host(self, method: str) -> bool:
+        from fleet_server import cold_storage_gateway
+
+        if not cold_storage_gateway.is_cold_host(self.headers):
+            return False
+        parsed = urlparse(self.path)
+        body = b""
+        if method in {"POST", "PUT", "PATCH", "DELETE"}:
+            length = int(self.headers.get("Content-Length") or 0)
+            if 0 < length <= app_gateway._MAX_PROXY_BODY:
+                body = self.rfile.read(length)
+        status, headers, payload = cold_storage_gateway.proxy_origin(
+            method=method,
+            path=parsed.path,
+            query=parsed.query or "",
+            headers=self.headers,
+            body=body,
+        )
+        self._send_raw_with_headers(status, payload, headers)
+        return True
 
     def _market_studio_caller_ok(self, path: str, method: str) -> bool:
         from fleet_server import market_studio_login
@@ -932,7 +967,14 @@ class FleetHandler(BaseHTTPRequestHandler):
             return
         self._send(401, {"ok": False, "error": "unauthorized"})
 
+    def do_HEAD(self) -> None:
+        if self._proxy_cold_host("HEAD"):
+            return
+        self.do_GET()
+
     def do_GET(self) -> None:
+        if self._proxy_cold_host("GET"):
+            return
         path = urlparse(self.path).path
         if path in {
             "/_forge_auth/start",
@@ -1144,7 +1186,11 @@ class FleetHandler(BaseHTTPRequestHandler):
             if not self._apply_request_guard("GET", path, b""):
                 return
         if path.startswith("/v1/") and not self._v1_anonymous_allowed(path, "GET"):
-            if not self._auth_ok() and not self._market_studio_caller_ok(path, "GET"):
+            if (
+                not self._auth_ok()
+                and not self._market_studio_caller_ok(path, "GET")
+                and not self._cold_storage_caller_ok(path, "GET")
+            ):
                 self._send_unauthorized()
                 return
         elif not path.startswith("/v1/"):
@@ -2062,8 +2108,14 @@ class FleetHandler(BaseHTTPRequestHandler):
         self._send(404, {"ok": False, "error": "not_found"})
 
     def do_OPTIONS(self) -> None:
+        if self._proxy_cold_host("OPTIONS"):
+            return
         path = urlparse(self.path).path
-        if not self._auth_ok() and not self._market_studio_caller_ok(path, "OPTIONS"):
+        if (
+            not self._auth_ok()
+            and not self._market_studio_caller_ok(path, "OPTIONS")
+            and not self._cold_storage_caller_ok(path, "OPTIONS")
+        ):
             self._send_unauthorized()
             return
         if self._handle_app_gateway("OPTIONS"):
@@ -2071,9 +2123,15 @@ class FleetHandler(BaseHTTPRequestHandler):
         self._send(404, {"ok": False, "error": "not_found"})
 
     def do_POST(self) -> None:
+        if self._proxy_cold_host("POST"):
+            return
         path = urlparse(self.path).path
         if path.startswith("/v1/app-gateways"):
-            if not self._auth_ok() and not self._market_studio_caller_ok(path, "POST"):
+            if (
+                not self._auth_ok()
+                and not self._market_studio_caller_ok(path, "POST")
+                and not self._cold_storage_caller_ok(path, "POST")
+            ):
                 self._send_unauthorized()
                 return
             if self._handle_app_gateway("POST"):
@@ -3391,6 +3449,8 @@ class FleetHandler(BaseHTTPRequestHandler):
         self._send(404, {"ok": False, "error": "not_found"})
 
     def do_PUT(self) -> None:
+        if self._proxy_cold_host("PUT"):
+            return
         path = urlparse(self.path).path
         if path.startswith("/v1/"):
             length = int(self.headers.get("Content-Length") or 0)
@@ -3412,7 +3472,11 @@ class FleetHandler(BaseHTTPRequestHandler):
                 return
             if self._handle_app_gateway("PUT"):
                 return
-        if not self._auth_ok() and not self._market_studio_caller_ok(path, "PUT"):
+        if (
+            not self._auth_ok()
+            and not self._market_studio_caller_ok(path, "PUT")
+            and not self._cold_storage_caller_ok(path, "PUT")
+        ):
             self._send_unauthorized()
             return
         if self._handle_app_gateway("PUT"):
@@ -3812,11 +3876,17 @@ class FleetHandler(BaseHTTPRequestHandler):
         self._send(200, {"ok": True, "service": rec})
 
     def do_DELETE(self) -> None:
+        if self._proxy_cold_host("DELETE"):
+            return
         path = urlparse(self.path).path
         if path.startswith("/v1/"):
             if not self._apply_request_guard("DELETE", path, b""):
                 return
-        if not self._auth_ok() and not self._market_studio_caller_ok(path, "DELETE"):
+        if (
+            not self._auth_ok()
+            and not self._market_studio_caller_ok(path, "DELETE")
+            and not self._cold_storage_caller_ok(path, "DELETE")
+        ):
             self._send_unauthorized()
             return
         if self._handle_app_gateway("DELETE"):
