@@ -9,6 +9,21 @@ source "${FLEET_ROOT}/scripts/fleet-rollout-step.sh"
 FORGE_MARKET_ENV="${FORGE_MARKET_ENV:-prod}"
 FORGE_MARKET_ROOT="${FORGE_MARKET_ROOT:-}"
 COMPOSE_FILES="${FORGE_MARKET_COMPOSE_FILES:-compose.granite.yaml}"
+if [[ "${FORGE_MARKET_ENV}" == "dev" ]]; then
+  _role="${FORGE_HOST_ROLE:-}"
+  if [[ -z "$_role" && -r /etc/forge/host-role ]]; then
+    _role="$(tr -d '[:space:]' </etc/forge/host-role)"
+  fi
+  if [[ -z "$_role" ]]; then
+    _role="$(hostname -s 2>/dev/null || true)"
+  fi
+  if [[ "$_role" == "mercury" ]]; then
+    COMPOSE_FILES="${FORGE_MARKET_COMPOSE_FILES:-compose.mercury.yaml}"
+    export FORGE_MARKET_REMOTE_POSTGRES=1
+    export INCLUDE_STUDIO_UI="${INCLUDE_STUDIO_UI:-1}"
+    export FORGE_MARKET_API_ONLY="${FORGE_MARKET_API_ONLY:-0}"
+  fi
+fi
 FORGE_MARKET_SKIP_BUILD="${FORGE_MARKET_SKIP_BUILD:-0}"
 # Fleet rollout request may pass FORGE_MARKET_BACKEND_VERSION; compose .env must not win.
 _REQUESTED_BACKEND_VERSION="${FORGE_MARKET_BACKEND_VERSION:-}"
@@ -130,6 +145,63 @@ _persist_compose_env_key() {
     echo "${key}=${val}" >>.env
   fi
   export "${key}=${val}"
+}
+
+_persist_mercury_ibgw_bearer() {
+  local data_dir="${FLEET_DATA_DIR:-$HOME/.local/state/forge-fleet}"
+  local peers="$data_dir/etc/remote-peers.json"
+  local bearer=""
+  if [[ -f "$peers" ]]; then
+    bearer="$(python3 - "$peers" <<'PY'
+import json, sys
+from pathlib import Path
+doc = json.loads(Path(sys.argv[1]).read_text(encoding="utf-8"))
+for row in doc.get("peers") or []:
+    if str(row.get("id") or "") == "mercury":
+        print(str(row.get("bearer_token") or "").strip())
+        break
+PY
+)"
+  fi
+  _persist_compose_env_key FORGE_MARKET_PLUGIN_IBGW_URL "${FORGE_MARKET_PLUGIN_IBGW_URL:-https://mercury.forgedc.net/v1/app-gateways/ibgw}"
+  _persist_compose_env_key FORGE_MARKET_PLUGIN_IBGW_INGEST_URL "${FORGE_MARKET_PLUGIN_IBGW_INGEST_URL:-http://host.docker.internal:19814}"
+  if [[ -n "$bearer" ]]; then
+    _persist_compose_env_key FORGE_MARKET_IBGW_PLUGIN_BEARER "$bearer"
+    log "market studio Mercury IBGW bearer persisted (value not logged)"
+  else
+    log "WARN: mercury remote-peer bearer missing; Granite cannot call the Mercury IBGW gateway"
+  fi
+  _persist_compose_env_key FORGE_MARKET_IBGW_INGEST_BEARER "${FORGE_FLEET_BEARER_TOKEN:-${FLEET_BEARER_TOKEN:-}}"
+}
+
+_ensure_ibgw_ingest_plugin() {
+  local dest="${FORGE_MARKET_IBGW_INGEST_ROOT:-$HOME/forge-market-plugins-ibgw-ingest}"
+  local url="${FORGE_MARKET_IBGW_INGEST_GIT_URL:-https://github.com/autowww/forge-market-plugins-ibgw-ingest.git}"
+  if [[ ! -d "$dest/.git" ]]; then
+    log "cloning ibgw-ingest plugin into $dest"
+    git clone "$url" "$dest" || {
+      log "WARN: ibgw-ingest clone failed; Harvest will stay on the previous Studio path until the plugin is present"
+      return 0
+    }
+  else
+    git -C "$dest" fetch --prune origin || true
+    git -C "$dest" pull --ff-only || log "WARN: ibgw-ingest pull failed"
+  fi
+  if [[ ! -x "$dest/.venv/bin/python" ]]; then
+    python3 -m venv "$dest/.venv"
+    "$dest/.venv/bin/pip" install -q pytest || true
+  fi
+  mkdir -p "$HOME/.config/systemd/user"
+  if [[ -f "$dest/deploy/forge-market-plugins-ibgw-ingest.service" ]]; then
+    sed "s|%h|$HOME|g" "$dest/deploy/forge-market-plugins-ibgw-ingest.service" > "$HOME/.config/systemd/user/forge-market-plugins-ibgw-ingest.service"
+    systemctl --user daemon-reload || true
+    systemctl --user enable --now forge-market-plugins-ibgw-ingest.service || log "WARN: ibgw-ingest unit failed to start"
+  fi
+  if [[ -x "$FLEET_ROOT/scripts/register-ibgw-ingest-plugin-gateway.sh" ]]; then
+    FORGE_FLEET_BASE_URL="${FORGE_FLEET_BASE_URL:-http://127.0.0.1:${FLEET_LOCAL_PORT:-18766}}" \
+      FORGE_MARKET_PLUGIN_TOKEN="${FORGE_MARKET_PLUGIN_TOKEN:-${FORGE_FLEET_BEARER_TOKEN:-}}" \
+      "$FLEET_ROOT/scripts/register-ibgw-ingest-plugin-gateway.sh" || log "WARN: ibgw-ingest gateway register failed"
+  fi
 }
 
 _scrub_fleet_env_skip_ui_build() {
@@ -282,7 +354,26 @@ ensure_env_file() {
   if [[ ! -f .env ]]; then
     if docker volume inspect "$pgdata_vol" &>/dev/null; then
       log "existing pgdata volume ($pgdata_vol) — seeding .env with stable compose defaults"
-      if [[ "$FORGE_MARKET_ENV" == "dev" ]]; then
+      if [[ "$FORGE_MARKET_ENV" == "dev" ]] && _mercury_dev_rollout; then
+        cat >.env <<EOF
+FORGE_MARKET_COMPOSE_PROJECT=forge-market-studio-dev
+FORGE_MARKET_APP_CONTAINER=forge-market-app-dev
+FORGE_MARKET_PG_RELAY_CONTAINER=forge-market-pg-relay-dev
+FORGE_MARKET_APP_IMAGE=forge-market-app:studio
+FORGE_MARKET_APPDATA_VOLUME=forge_market_studio_dev_data
+FORGE_MARKET_REMOTE_POSTGRES=1
+FORGE_MARKET_ROOT=${FORGE_MARKET_ROOT}
+POSTGRES_USER=forge_market
+POSTGRES_PASSWORD=forge_market_dev
+POSTGRES_DB=forge_market
+FORGE_MARKET_DATABASE_URL=postgresql://forge_market:forge_market_dev@pg-relay:5432/forge_market
+FORGE_MARKET_STUDIO_HOST_PORT=${studio_port}
+FORGE_MARKET_API_ONLY=0
+INCLUDE_STUDIO_UI=1
+FORGE_MARKET_PERIOD_COMPLETION_V3=1
+FORGE_PG_RELAY_URL=wss://granite.forgedc.net/pg-relay
+EOF
+      elif [[ "$FORGE_MARKET_ENV" == "dev" ]]; then
         cat >.env <<EOF
 FORGE_MARKET_COMPOSE_PROJECT=forge-market-studio-dev
 FORGE_MARKET_PG_CONTAINER=forge-market-postgres-dev
@@ -315,6 +406,9 @@ FORGE_MARKET_PERIOD_COMPLETION_V3=1
 INCLUDE_STUDIO_UI=0
 EOF
       fi
+    elif _mercury_dev_rollout && [[ -f .env.mercury.example ]]; then
+      cp .env.mercury.example .env
+      log "created .env from .env.mercury.example — set FORGE_PG_RELAY_SECRET before start"
     elif [[ -f .env.example ]]; then
       cp .env.example .env
       log "created .env from .env.example — review secrets before production"
@@ -461,6 +555,8 @@ EOF
     else
       log "WARN: FORGE_FLEET_BEARER_TOKEN unset; news extraction cannot queue from the studio container"
     fi
+    _persist_mercury_ibgw_bearer
+    _ensure_ibgw_ingest_plugin
     if [[ -z "${FORGE_MLX_BEARER:-}" ]]; then
       local mlx_env="${XDG_CONFIG_HOME:-$HOME/.config}/forge-mlx/forge-mlx.env"
       if [[ -f "$mlx_env" ]]; then
@@ -751,8 +847,30 @@ reconcile_postgres_password() {
     2>/dev/null || log "WARN: postgres password reconcile skipped (role may already match)"
 }
 
+_host_role() {
+  local role="${FORGE_HOST_ROLE:-}"
+  if [[ -z "$role" && -r /etc/forge/host-role ]]; then
+    role="$(tr -d '[:space:]' </etc/forge/host-role)"
+  fi
+  if [[ -z "$role" ]]; then
+    role="$(hostname -s 2>/dev/null || hostname || true)"
+  fi
+  printf '%s' "$role"
+}
+
+_mercury_dev_rollout() {
+  [[ "${FORGE_MARKET_ENV}" == "dev" ]] || return 1
+  local role
+  role="$(_host_role)"
+  [[ "$role" == "mercury" ]]
+}
+
 compose_file_args() {
   local -n out=$1
+  if _mercury_dev_rollout; then
+    out=(-f compose.mercury.yaml)
+    return 0
+  fi
   out=(-f compose.yaml)
   if [[ -n "$COMPOSE_FILES" ]]; then
     IFS=',' read -ra overlays <<<"$COMPOSE_FILES"
@@ -766,7 +884,23 @@ compose_file_args() {
   fi
 }
 
+_remote_postgres() {
+  [[ "${FORGE_MARKET_REMOTE_POSTGRES:-0}" == "1" ]]
+}
+
 wait_postgres_ready() {
+  if _remote_postgres; then
+    local relay="${FORGE_MARKET_PG_RELAY_CONTAINER:-forge-market-pg-relay-dev}"
+    log "waiting for Mercury pg-relay ${relay}"
+    local attempt
+    for attempt in 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15; do
+      if docker inspect "$relay" &>/dev/null && docker exec "$relay" python -c "import socket; s=socket.create_connection(('127.0.0.1',5432),2); s.close()" 2>/dev/null; then
+        return 0
+      fi
+      sleep 2
+    done
+    die "pg-relay not ready after rollout start"
+  fi
   local -a files
   compose_file_args files
   local pg_container="${FORGE_MARKET_PG_CONTAINER:-forge-market-postgres}"
@@ -854,6 +988,15 @@ _compose_postgres_image() {
 }
 
 start_postgres_service() {
+  if _remote_postgres; then
+    cd "$MARKET_STUDIO_ROOT"
+    local -a files
+    compose_file_args files
+    log "starting Mercury pg-relay (Granite keeps DEV Postgres)"
+    compose "${files[@]}" up -d pg-relay
+    wait_postgres_ready
+    return 0
+  fi
   cd "$MARKET_STUDIO_ROOT"
   local -a files
   compose_file_args files
@@ -1331,6 +1474,14 @@ _resolve_migrate_image() {
 }
 
 _postgres_docker_network() {
+  if _remote_postgres; then
+    local relay="${FORGE_MARKET_PG_RELAY_CONTAINER:-forge-market-pg-relay-dev}"
+    local network
+    network="$(docker inspect "$relay" --format '{{range $name, $_ := .NetworkSettings.Networks}}{{$name}}{{end}}' 2>/dev/null || true)"
+    [[ -n "$network" ]] || die "pg-relay container ${relay} has no docker network"
+    printf '%s' "$network"
+    return 0
+  fi
   local pg_container="${FORGE_MARKET_PG_CONTAINER:-forge-market-postgres}"
   local network
   network="$(docker inspect "$pg_container" --format '{{range $name, $_ := .NetworkSettings.Networks}}{{$name}}{{end}}' 2>/dev/null || true)"
@@ -1339,6 +1490,10 @@ _postgres_docker_network() {
 }
 
 _migrate_database_url_for_run() {
+  if _remote_postgres; then
+    printf '%s' "${FORGE_MARKET_DATABASE_URL:-postgresql://forge_market:forge_market_dev@pg-relay:5432/forge_market}"
+    return 0
+  fi
   local pg_container="${FORGE_MARKET_PG_CONTAINER:-forge-market-postgres}"
   local pg_user="${POSTGRES_USER:-forge_market}"
   local pg_pass="${POSTGRES_PASSWORD:-forge_market_dev}"
@@ -1372,6 +1527,10 @@ PY
 }
 
 run_pre_migrate_backup() {
+  if _remote_postgres; then
+    log "skip backup (DEV Postgres stays on Granite; Mercury has no local database)"
+    return 0
+  fi
   if [[ "${FORGE_MARKET_SKIP_BACKUP:-0}" == "1" ]]; then
     log "skip backup (FORGE_MARKET_SKIP_BACKUP=1)"
     return 0
