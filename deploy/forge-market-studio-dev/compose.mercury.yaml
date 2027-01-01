@@ -69,6 +69,7 @@ services:
       FORGE_ECOSYSTEM_BROKER_URL: ${FORGE_ECOSYSTEM_BROKER_URL:-}
       FORGE_ECOSYSTEM_BROKER_TOKEN: ${FORGE_ECOSYSTEM_BROKER_TOKEN:-}
       FORGE_ECOSYSTEM_SOURCE: ${FORGE_ECOSYSTEM_SOURCE:-auto}
+      FORGE_MARKET_NEWS_DATABASE_URL: ${FORGE_MARKET_NEWS_DATABASE_URL:-}
     volumes:
       - appdata:/app/data
       - ${ECOSYSTEM_STORE_HOST_PATH:-/var/lib/forge-market/ecosystem-store}:/ecosystem-store:ro

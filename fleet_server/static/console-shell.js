@@ -158,6 +158,7 @@
     panel.innerHTML = html;
     placeLegacy();
     showLegacy(LEGACY[state.page] || "fleet-tab-overview-btn");
+    if (state.page === "db-audits" && window.dbAudits) { window.dbAudits.onActivate(); }
     if (state.page === "topology" && state.viewMode === "Graph") showLegacy("fleet-tab-graph-btn");
     if (state.page === "containers" && state.viewMode !== "Running" && state.viewMode) {
       showLegacy("fleet-tab-containers-btn");

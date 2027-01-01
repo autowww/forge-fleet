@@ -102,10 +102,17 @@ def dispatch(
                     "p1": sum(1 for item in findings if item.get("level") == "P1"),
                     "targets": len(target_rows),
                 }
-                # Bundled response: ?include=targets returns the target list inline,
-                # saving one round-trip on initial load.
-                if "targets" in (qs.get("include") or []):
+                include = set(qs.get("include") or [])
+                # Bundled includes — each saves a round-trip for the requesting mode.
+                # ?include=targets  → enrolled target list (initial load)
+                # ?include=runs     → run history list (History mode)
+                # ?include=catalog  → full 69-rule catalog (Catalog mode)
+                if "targets" in include:
                     resp["targets_list"] = [public_target(row) for row in target_rows]
+                if "runs" in include:
+                    resp["runs_list"] = list_runs(conn, limit=20)
+                if "catalog" in include:
+                    resp["catalog"] = public_catalog()
                 return 200, resp
             finally:
                 conn.close()

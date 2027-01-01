@@ -168,7 +168,7 @@
           <li class="nav-item" role="presentation"><button class="nav-link" type="button" role="tab" data-console-page="capacity" aria-selected="false" tabindex="-1">Capacity</button></li>
           <li class="nav-item" role="presentation"><button class="nav-link" type="button" role="tab" data-console-page="operations" aria-selected="false" tabindex="-1">Operations</button></li>
           <li class="nav-item" role="presentation"><button class="nav-link" type="button" role="tab" data-console-page="benchmarks" aria-selected="false" tabindex="-1">Benchmarks</button></li>
-          <li class="nav-item" role="presentation"><button class="nav-link" type="button" role="tab" data-console-page="db-audits" aria-selected="false" tabindex="-1">DB audits</button></li>
+          <li class="nav-item" role="presentation"><button class="nav-link" type="button" role="tab" data-console-page="db-audits" aria-selected="false" tabindex="-1">DB audits <span class="navbadge d-none" id="fleet-db-audit-nav-badge" aria-label="open findings"></span></button></li>
           <span id="fleet-dynamic-app-tabs" class="d-contents"></span>
         </ul>
         <ul class="nav fleet-app-nav" id="fleet-admin-tablist" role="tablist">
@@ -593,99 +593,305 @@
         aria-labelledby="fleet-tab-db-audits-btn"
         tabindex="0"
       >
-        <!-- Toolbar -->
-        <div class="fleet-console-toolbar mb-3">
+        <!-- ─── Toolbar ─────────────────────────────────────────── -->
+        <div class="fleet-console-toolbar mb-3 flex-wrap gap-2">
           <div>
             <h2 class="h6 text-uppercase text-body-secondary mb-0">Database audits</h2>
             <p class="small text-body-secondary mb-0">Read-only cluster findings. Missing evidence stays unknown. No repair actions.</p>
           </div>
-          <div class="d-flex align-items-center gap-2">
+          <div class="d-flex flex-wrap align-items-center gap-2">
+            <!-- Mode bar -->
+            <div class="btn-group btn-group-sm" id="fleet-db-audit-mode-bar" role="group" aria-label="View mode">
+              <button type="button" class="btn btn-secondary active" data-db-mode="latest">Latest run</button>
+              <button type="button" class="btn btn-outline-secondary" data-db-mode="history">History</button>
+              <button type="button" class="btn btn-outline-secondary" data-db-mode="catalog">Catalog</button>
+              <button type="button" class="btn btn-outline-secondary" data-db-mode="targets">Targets</button>
+            </div>
+            <!-- Status / spinner -->
             <span id="fleet-db-audit-run-badge" class="badge text-bg-secondary d-none" aria-live="polite"></span>
             <span id="fleet-db-audit-spinner" class="d-none" aria-hidden="true">
-              <span class="spinner-border spinner-border-sm text-secondary" role="status"><span class="visually-hidden">Running…</span></span>
+              <span class="spinner-border spinner-border-sm text-secondary" role="status"><span class="visually-hidden">Loading…</span></span>
             </span>
+            <!-- Actions -->
+            <button type="button" class="btn btn-sm btn-outline-secondary" id="fleet-db-audit-refresh" title="Refresh without running a new audit">↺ Refresh</button>
             <button type="button" class="btn btn-sm btn-primary" id="fleet-db-audit-start">Run cluster audit</button>
-            <button type="button" class="btn btn-sm btn-outline-secondary" id="fleet-db-audit-export">Export</button>
+            <button type="button" class="btn btn-sm btn-outline-danger d-none" id="fleet-db-audit-cancel">Cancel run</button>
+            <!-- Export dropdown -->
+            <div class="dropdown">
+              <button type="button" class="btn btn-sm btn-outline-secondary dropdown-toggle" id="fleet-db-audit-export-btn" data-bs-toggle="dropdown" aria-expanded="false">Export</button>
+              <ul class="dropdown-menu dropdown-menu-end" aria-labelledby="fleet-db-audit-export-btn">
+                <li><button class="dropdown-item" data-export-fmt="markdown">Markdown report</button></li>
+                <li><button class="dropdown-item" data-export-fmt="json">JSON (raw run)</button></li>
+                <li><button class="dropdown-item" data-export-fmt="csv">CSV (findings)</button></li>
+              </ul>
+            </div>
           </div>
         </div>
 
         <!-- Error alert -->
         <div id="fleet-db-audit-error" class="alert alert-danger small d-none mb-3" role="alert"></div>
 
-        <!-- Metric tiles -->
-        <div class="fleet-console-metrics mb-3" aria-label="Audit metrics">
-          <button type="button" class="fleet-console-metric" id="fleet-db-audit-tile-coverage" aria-label="Coverage">
-            <div class="label">Coverage bp</div>
-            <div class="value" id="fleet-db-audit-coverage">—</div>
-            <div class="hint text-body-secondary" id="fleet-db-audit-coverage-hint"></div>
-          </button>
-          <button type="button" class="fleet-console-metric" id="fleet-db-audit-tile-p0" aria-label="Open P0">
-            <div class="label">Open P0</div>
-            <div class="value" id="fleet-db-audit-p0">0</div>
-            <div class="hint text-body-secondary">Critical</div>
-          </button>
-          <button type="button" class="fleet-console-metric" id="fleet-db-audit-tile-p1" aria-label="Open P1">
-            <div class="label">Open P1</div>
-            <div class="value" id="fleet-db-audit-p1">0</div>
-            <div class="hint text-body-secondary">High</div>
-          </button>
-          <button type="button" class="fleet-console-metric" id="fleet-db-audit-tile-targets" aria-label="Enrolled targets">
-            <div class="label">Enrolled targets</div>
-            <div class="value" id="fleet-db-audit-targets-count">0</div>
-            <div class="hint text-body-secondary" id="fleet-db-audit-targets-hint"></div>
-          </button>
-        </div>
+        <!-- ═══════════════════════════════════════════════════════
+             MODE: LATEST RUN
+             ═══════════════════════════════════════════════════════ -->
+        <div id="fleet-db-audit-latest">
 
-        <!-- 2-col grid: targets map + needs attention -->
-        <div class="fleet-console-grid mb-3">
-          <!-- Enrolled targets map -->
-          <section class="card border-secondary-subtle" aria-label="Enrolled targets">
-            <div class="card-body">
-              <div class="fleet-console-toolbar">
-                <h3 class="h6 mb-0">Enrolled targets</h3>
-              </div>
-              <div class="fleet-console-map" id="fleet-db-audit-map" aria-live="polite">
-                <p class="small text-body-secondary mb-0">Open the DB audits panel to load targets.</p>
-              </div>
-            </div>
-          </section>
-
-          <!-- Needs attention (P0 / P1 findings) -->
-          <section class="card border-secondary-subtle" aria-label="Needs attention">
-            <div class="card-body">
-              <div class="fleet-console-toolbar">
-                <h3 class="h6 mb-0">Needs attention</h3>
-                <span class="badge text-bg-secondary" id="fleet-db-audit-issues-count" aria-live="polite">0</span>
-              </div>
-              <div id="fleet-db-audit-issues" aria-live="polite">
-                <p class="small text-body-secondary mb-0">Open the DB audits panel to load findings.</p>
-              </div>
-            </div>
-          </section>
-        </div>
-
-        <!-- All findings table -->
-        <section class="card border-secondary-subtle">
-          <div class="card-body">
-            <div class="fleet-console-toolbar">
-              <h3 class="h6 mb-0">All findings</h3>
-              <span class="small text-body-secondary fleet-mono" id="fleet-db-audit-run-meta" aria-live="polite"></span>
-            </div>
-            <div class="table-responsive">
-              <table class="table table-sm table-hover align-middle mb-0">
-                <thead class="table-light">
-                  <tr>
-                    <th>Level</th><th>Status</th><th>Rule</th><th>Subject</th><th>Value</th><th>Proposal</th>
-                  </tr>
-                </thead>
-                <tbody id="fleet-db-audit-findings">
-                  <tr><td colspan="6" class="text-body-secondary small">Open the DB audits panel to load findings.</td></tr>
-                </tbody>
-              </table>
+          <!-- First-run empty CTA -->
+          <div id="fleet-db-audit-empty" class="card border-secondary-subtle d-none mb-3">
+            <div class="card-body text-center py-5">
+              <div class="fs-2 mb-2">🛡️</div>
+              <h3 class="h5">No audit runs yet</h3>
+              <p class="text-body-secondary small mb-3">Run a cluster audit to start collecting database findings across enrolled targets.</p>
+              <button type="button" class="btn btn-sm btn-primary" id="fleet-db-audit-start-cta">Run first audit</button>
             </div>
           </div>
-        </section>
-      </div>
+
+          <!-- Metric tiles -->
+          <div class="fleet-console-metrics mb-3" aria-label="Audit metrics">
+            <button type="button" class="fleet-console-metric" id="fleet-db-audit-tile-coverage" aria-label="Coverage">
+              <div class="label">Coverage bp</div>
+              <div class="value placeholder-wave" id="fleet-db-audit-coverage"><span class="placeholder col-5"></span></div>
+              <div class="hint text-body-secondary" id="fleet-db-audit-coverage-hint"></div>
+            </button>
+            <button type="button" class="fleet-console-metric" id="fleet-db-audit-tile-p0" aria-label="Open P0">
+              <div class="label">Open P0</div>
+              <div class="value placeholder-wave" id="fleet-db-audit-p0"><span class="placeholder col-4"></span></div>
+              <div class="hint text-body-secondary">Critical</div>
+            </button>
+            <button type="button" class="fleet-console-metric" id="fleet-db-audit-tile-p1" aria-label="Open P1">
+              <div class="label">Open P1</div>
+              <div class="value placeholder-wave" id="fleet-db-audit-p1"><span class="placeholder col-4"></span></div>
+              <div class="hint text-body-secondary">High</div>
+            </button>
+            <button type="button" class="fleet-console-metric" id="fleet-db-audit-tile-targets" aria-label="Enrolled targets">
+              <div class="label">Enrolled targets</div>
+              <div class="value placeholder-wave" id="fleet-db-audit-targets-count"><span class="placeholder col-4"></span></div>
+              <div class="hint text-body-secondary" id="fleet-db-audit-targets-hint"></div>
+            </button>
+          </div>
+
+          <!-- 2-col grid: target map + needs attention -->
+          <div class="fleet-console-grid mb-3">
+            <!-- Enrolled targets map -->
+            <section class="card border-secondary-subtle" aria-label="Enrolled targets">
+              <div class="card-body">
+                <div class="fleet-console-toolbar">
+                  <h3 class="h6 mb-0">Enrolled targets</h3>
+                  <span class="badge text-bg-secondary" id="fleet-db-audit-map-count" aria-live="polite"></span>
+                </div>
+                <div class="fleet-console-map" id="fleet-db-audit-map" aria-live="polite">
+                  <div class="d-flex gap-2 flex-wrap">
+                    <div class="fleet-db-target placeholder-wave" style="min-width:9rem"><span class="placeholder col-8"></span></div>
+                    <div class="fleet-db-target placeholder-wave" style="min-width:9rem"><span class="placeholder col-6"></span></div>
+                    <div class="fleet-db-target placeholder-wave" style="min-width:9rem"><span class="placeholder col-7"></span></div>
+                  </div>
+                </div>
+              </div>
+            </section>
+
+            <!-- Needs attention (P0/P1 FINDINGs) -->
+            <section class="card border-secondary-subtle" aria-label="Needs attention">
+              <div class="card-body">
+                <div class="fleet-console-toolbar">
+                  <h3 class="h6 mb-0">Needs attention</h3>
+                  <span class="badge text-bg-secondary" id="fleet-db-audit-issues-count" aria-live="polite">—</span>
+                </div>
+                <div id="fleet-db-audit-issues" aria-live="polite">
+                  <div class="d-flex flex-column gap-1">
+                    <div class="placeholder-wave"><span class="placeholder col-12" style="height:2.4rem;border-radius:.4rem;display:block"></span></div>
+                    <div class="placeholder-wave"><span class="placeholder col-11" style="height:2.4rem;border-radius:.4rem;display:block"></span></div>
+                  </div>
+                </div>
+              </div>
+            </section>
+          </div>
+
+          <!-- Peer coverage map -->
+          <section class="card border-secondary-subtle mb-3 d-none" id="fleet-db-audit-peers-section" aria-label="Peer coverage">
+            <div class="card-body">
+              <div class="fleet-console-toolbar mb-2">
+                <h3 class="h6 mb-0">Peer coverage</h3>
+                <span class="small text-body-secondary" id="fleet-db-audit-peers-summary" aria-live="polite"></span>
+              </div>
+              <div class="fleet-console-map" id="fleet-db-audit-peers" aria-live="polite"></div>
+            </div>
+          </section>
+
+          <!-- All findings card -->
+          <section class="card border-secondary-subtle">
+            <div class="card-body">
+              <div class="fleet-console-toolbar mb-2 flex-wrap gap-2">
+                <h3 class="h6 mb-0">All findings <span class="small fw-normal text-body-secondary fleet-mono" id="fleet-db-audit-run-meta" aria-live="polite"></span></h3>
+                <span class="small text-body-secondary" id="fleet-db-audit-findings-count" aria-live="polite"></span>
+              </div>
+              <!-- Filter bar -->
+              <div id="fleet-db-audit-filter-bar" class="d-flex flex-wrap gap-2 mb-2">
+                <div class="btn-group btn-group-sm" role="group" aria-label="Filter by status" id="fleet-db-audit-filter-status">
+                  <button type="button" class="btn btn-secondary active" data-filter-status="all">All</button>
+                  <button type="button" class="btn btn-outline-secondary" data-filter-status="FINDING">FINDING</button>
+                  <button type="button" class="btn btn-outline-secondary" data-filter-status="PASS">PASS</button>
+                  <button type="button" class="btn btn-outline-secondary" data-filter-status="UNKNOWN">UNKNOWN</button>
+                  <button type="button" class="btn btn-outline-secondary" data-filter-status="NOT_APPLICABLE">N/A</button>
+                </div>
+                <div class="btn-group btn-group-sm" role="group" aria-label="Filter by severity" id="fleet-db-audit-filter-level">
+                  <button type="button" class="btn btn-secondary active" data-filter-level="all">All</button>
+                  <button type="button" class="btn btn-outline-secondary" data-filter-level="P0">P0</button>
+                  <button type="button" class="btn btn-outline-secondary" data-filter-level="P1">P1</button>
+                  <button type="button" class="btn btn-outline-secondary" data-filter-level="P2">P2</button>
+                  <button type="button" class="btn btn-outline-secondary" data-filter-level="P3">P3</button>
+                </div>
+              </div>
+              <div class="table-responsive">
+                <table class="table table-sm table-hover align-middle mb-0">
+                  <thead class="table-light">
+                    <tr>
+                      <th>Level</th><th>Status</th><th>Rule</th><th>Subject</th><th>Value</th><th>Proposal</th>
+                    </tr>
+                  </thead>
+                  <tbody id="fleet-db-audit-findings">
+                    <tr><td colspan="6" class="text-body-secondary small">
+                      <span class="placeholder-wave"><span class="placeholder col-8"></span></span>
+                    </td></tr>
+                  </tbody>
+                </table>
+              </div>
+              <!-- Pagination -->
+              <div id="fleet-db-audit-pager" class="d-none d-flex justify-content-between align-items-center small text-body-secondary mt-2">
+                <span id="fleet-db-audit-pager-info"></span>
+                <div class="btn-group btn-group-sm">
+                  <button type="button" class="btn btn-outline-secondary" id="fleet-db-audit-pager-prev" disabled>‹ Prev</button>
+                  <button type="button" class="btn btn-outline-secondary" id="fleet-db-audit-pager-next" disabled>Next ›</button>
+                </div>
+              </div>
+            </div>
+          </section>
+
+        </div><!-- /latest -->
+
+        <!-- ═══════════════════════════════════════════════════════
+             MODE: HISTORY
+             ═══════════════════════════════════════════════════════ -->
+        <div id="fleet-db-audit-history" class="d-none">
+          <section class="card border-secondary-subtle">
+            <div class="card-body">
+              <div class="fleet-console-toolbar mb-2">
+                <h3 class="h6 mb-0">Run history</h3>
+                <span class="small text-body-secondary" id="fleet-db-audit-runs-count" aria-live="polite"></span>
+              </div>
+              <div class="table-responsive">
+                <table class="table table-sm table-hover align-middle mb-0">
+                  <thead class="table-light">
+                    <tr>
+                      <th>State</th><th>Coverage bp</th><th>P0</th><th>P1</th><th>Findings</th><th>Started</th><th>Duration</th><th></th>
+                    </tr>
+                  </thead>
+                  <tbody id="fleet-db-audit-runs">
+                    <tr><td colspan="8" class="text-body-secondary small">
+                      <span class="placeholder-wave"><span class="placeholder col-6"></span></span>
+                    </td></tr>
+                  </tbody>
+                </table>
+              </div>
+            </div>
+          </section>
+        </div><!-- /history -->
+
+        <!-- ═══════════════════════════════════════════════════════
+             MODE: CATALOG
+             ═══════════════════════════════════════════════════════ -->
+        <div id="fleet-db-audit-catalog" class="d-none">
+          <section class="card border-secondary-subtle">
+            <div class="card-body">
+              <div class="fleet-console-toolbar mb-2">
+                <h3 class="h6 mb-0">Rule catalog</h3>
+                <span class="small text-body-secondary" id="fleet-db-audit-catalog-count" aria-live="polite">read-only</span>
+              </div>
+              <!-- Profile filter -->
+              <div class="d-flex flex-wrap gap-2 mb-3" id="fleet-db-audit-catalog-filters" aria-label="Filter by profile"></div>
+              <div class="table-responsive">
+                <table class="table table-sm table-hover align-middle mb-0">
+                  <thead class="table-light">
+                    <tr>
+                      <th>Level</th><th>Profile</th><th>Rule</th><th>Source</th><th>Metric</th><th>Predicate</th><th>Proposal</th>
+                    </tr>
+                  </thead>
+                  <tbody id="fleet-db-audit-catalog-body">
+                    <tr><td colspan="7" class="text-body-secondary small">
+                      <span class="placeholder-wave"><span class="placeholder col-5"></span></span>
+                    </td></tr>
+                  </tbody>
+                </table>
+              </div>
+            </div>
+          </section>
+        </div><!-- /catalog -->
+
+        <!-- ═══════════════════════════════════════════════════════
+             MODE: TARGETS
+             ═══════════════════════════════════════════════════════ -->
+        <div id="fleet-db-audit-targets-view" class="d-none">
+          <section class="card border-secondary-subtle">
+            <div class="card-body">
+              <div class="fleet-console-toolbar mb-2">
+                <h3 class="h6 mb-0">Enrolled targets</h3>
+                <button type="button" class="btn btn-sm btn-primary" data-bs-toggle="modal" data-bs-target="#fleet-db-audit-enroll-modal">+ Enroll target</button>
+              </div>
+              <div class="fleet-console-map" id="fleet-db-audit-targets-full" aria-live="polite">
+                <div class="d-flex gap-2 flex-wrap">
+                  <div class="fleet-db-target placeholder-wave" style="min-width:9rem"><span class="placeholder col-8"></span></div>
+                  <div class="fleet-db-target placeholder-wave" style="min-width:9rem"><span class="placeholder col-6"></span></div>
+                </div>
+              </div>
+            </div>
+          </section>
+        </div><!-- /targets -->
+
+        <!-- ─── Finding detail drawer (Bootstrap offcanvas) ───── -->
+        <div class="offcanvas offcanvas-end" tabindex="-1" id="fleet-db-audit-drawer" aria-labelledby="fleet-db-audit-drawer-label" style="width:min(480px,92vw)">
+          <div class="offcanvas-header border-bottom">
+            <h5 class="offcanvas-title fleet-mono small" id="fleet-db-audit-drawer-label">Finding detail</h5>
+            <button type="button" class="btn-close" data-bs-dismiss="offcanvas" aria-label="Close"></button>
+          </div>
+          <div class="offcanvas-body small" id="fleet-db-audit-drawer-body">
+            <p class="text-body-secondary">Select a finding row to inspect it.</p>
+          </div>
+        </div>
+
+        <!-- ─── Enroll target modal ────────────────────────────── -->
+        <div class="modal fade" id="fleet-db-audit-enroll-modal" tabindex="-1" aria-labelledby="fleet-db-audit-enroll-label" aria-hidden="true">
+          <div class="modal-dialog modal-dialog-centered">
+            <div class="modal-content">
+              <div class="modal-header">
+                <h5 class="modal-title" id="fleet-db-audit-enroll-label">Enroll audit target</h5>
+                <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
+              </div>
+              <div class="modal-body">
+                <form id="fleet-db-audit-enroll-form" novalidate>
+                  <div class="mb-3">
+                    <label class="form-label" for="fleet-db-enroll-name">Display name <span class="text-danger">*</span></label>
+                    <input type="text" class="form-control form-control-sm" id="fleet-db-enroll-name" name="name" placeholder="e.g. granite-market" required>
+                  </div>
+                  <div class="mb-3">
+                    <label class="form-label" for="fleet-db-enroll-profiles">Profiles (comma-separated)</label>
+                    <input type="text" class="form-control form-control-sm" id="fleet-db-enroll-profiles" name="profiles" placeholder="core,security">
+                    <div class="form-text">Leave blank to inherit default profiles from catalog.</div>
+                  </div>
+                  <div class="mb-3">
+                    <label class="form-label" for="fleet-db-enroll-tags">Tags (comma-separated)</label>
+                    <input type="text" class="form-control form-control-sm" id="fleet-db-enroll-tags" name="tags" placeholder="prod,postgres-16">
+                  </div>
+                  <div id="fleet-db-enroll-error" class="alert alert-danger small d-none" role="alert"></div>
+                </form>
+              </div>
+              <div class="modal-footer">
+                <button type="button" class="btn btn-secondary" data-bs-dismiss="modal">Cancel</button>
+                <button type="button" class="btn btn-primary" id="fleet-db-enroll-submit">Enroll</button>
+              </div>
+            </div>
+          </div>
+        </div>
+
+      </div><!-- /fleet-tab-db-audits -->
 
       <div
         class="tab-pane fade"
