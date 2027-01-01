@@ -3165,28 +3165,28 @@ class FleetHandler(BaseHTTPRequestHandler):
                 (body or {}).get("dev_url")
                 or "postgresql://forge_market:forge_market_dev@127.0.0.1:15433/forge_market"
             )
-            # Prefer running inside the PROD market-app container where psycopg is
-            # already installed.  The container reaches the host Postgres ports via
-            # host.docker.internal; rewrite 127.0.0.1 in the URLs accordingly.
-            _container = str(
-                (body or {}).get("app_container") or os.environ.get("FORGE_MARKET_APP_CONTAINER") or "forge-market-app"
+            # Run the subset script in a one-off container with --network=host so
+            # that 127.0.0.1:15432 (PROD) and 127.0.0.1:15433 (DEV) are reachable,
+            # even though the Postgres ports are published as 127.0.0.1-only.
+            # Fall back to the host python3 when Docker is unavailable.
+            _app_image = str(
+                (body or {}).get("app_image") or os.environ.get("FORGE_MARKET_APP_IMAGE") or "forge-market-app:studio"
             )
-            _has_docker = (
+            _has_image = (
                 subprocess.run(
-                    ["docker", "inspect", "--format", "{{.State.Running}}", _container],
+                    ["docker", "image", "inspect", "--format", "{{.Id}}", _app_image],
                     capture_output=True, text=True, timeout=10, check=False,
-                ).stdout.strip() == "true"
+                ).returncode == 0
             )
-            if _has_docker:
-                _host_prod_url = prod_url.replace("127.0.0.1", "host.docker.internal").replace("localhost", "host.docker.internal")
-                _host_dev_url = dev_url.replace("127.0.0.1", "host.docker.internal").replace("localhost", "host.docker.internal")
+            if _has_image:
                 proc = subprocess.run(
                     [
-                        "docker", "exec",
-                        "-e", f"FORGE_MARKET_PROD_DATABASE_URL={_host_prod_url}",
-                        "-e", f"FORGE_MARKET_DEV_DATABASE_URL={_host_dev_url}",
-                        "-e", f"PYTHONPATH=/app/src",
-                        _container,
+                        "docker", "run", "--rm",
+                        "--network", "host",
+                        "-e", f"FORGE_MARKET_PROD_DATABASE_URL={prod_url}",
+                        "-e", f"FORGE_MARKET_DEV_DATABASE_URL={dev_url}",
+                        "-e", "PYTHONPATH=/app/src",
+                        _app_image,
                         "python3", "-m", "forge_market.operator.dev_subset",
                     ],
                     capture_output=True, text=True, timeout=3600, check=False,
