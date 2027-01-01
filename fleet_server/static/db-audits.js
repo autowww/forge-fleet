@@ -82,9 +82,12 @@
     return '<span class="badge text-bg-' + cls + '">' + esc(state || "—") + "</span>";
   }
 
+  var _LS_TOKEN = "forgeFleetAdminToken";
   function apiFetch(path, opts) {
     opts = opts || {};
+    var token = (localStorage.getItem(_LS_TOKEN) || "").trim();
     var headers = Object.assign({ Accept: "application/json" }, opts.headers || {});
+    if (token) headers["Authorization"] = "Bearer " + token;
     if (opts.body) headers["Content-Type"] = "application/json";
     return fetch(path, Object.assign({}, opts, { headers: headers }))
       .then(function (r) {
