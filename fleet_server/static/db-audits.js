@@ -311,7 +311,7 @@
   }
 
   /* Open popup modal with table findings, columns, and FK relationships */
-  function openTableModal(subjectId, tableKey, schema) {
+  function openTableModal(subjectId, tableKey, schema, issues) {
     var tables = (schema && schema.tables) || [];
     var fks    = (schema && schema.fks)    || [];
     var t = tables.find(function (x) { return (x.schema + "." + x.table) === tableKey; });
@@ -343,6 +343,13 @@
         + "</ul>";
     } else {
       html += '<p class="small text-body-secondary mb-3">No findings on this table.</p>';
+    }
+
+    var checks = (issues || []).filter(function (x) { return x.source === "check"; });
+    if (checks.length) {
+      html += '<h6 class="small fw-semibold text-uppercase text-body-secondary mb-2">Schema checks (' + checks.length + ")</h6>"
+        + '<p class="small text-body-secondary mb-1">Worked out from the collected schema. Not audit findings.</p><ul class="small mb-3">'
+        + checks.map(function (x) { return "<li>" + esc(x.text) + "</li>"; }).join("") + "</ul>";
     }
 
     /* Relationships */
@@ -507,7 +514,8 @@
     var mapEl = el("fleet-db-schema-map");
     if (mapEl && schema && (schema.tables || []).length) {
       window.DbSchemaMap.mount(mapEl, schema, {
-        onTable: function (key) { openTableModal(subjectId, key, schema); }
+        unknown: (_s.results || []).filter(function (r) { return r.subject === subjectId && r.status === "UNKNOWN"; }).map(function (r) { return r.rule; }),
+        onTable: function (key, issues) { openTableModal(subjectId, key, schema, issues); }
       });
     }
 

@@ -546,6 +546,81 @@
     return { nodes: nodes, links: links, areas: areas, flows: flows, hubs: hubs, w: world.w, h: world.h };
   }
 
+  /* ── Heat ──────────────────────────────────────────────── */
+  /* Audit findings keep their P-level. Checks are derived here from the collected schema and
+     are never shown as audit findings. Both add weight; weight becomes a heat step 0-4. */
+  var HEAT_KINDS = { column: "Columns", key: "Keys", link: "Links", table: "Size & stats" };
+  var HEAT_LABELS = ["None", "Low", "Medium", "High", "Severe"];
+  var LEVEL_WEIGHT = { P0: 16, P1: 8, P2: 4, P3: 2 };
+  var RULE_KIND = { "CAT-001": "column", "CAT-004": "column", "CAT-007": "key" };
+
+  function findIssues(schema, m) {
+    var out = [];
+    var keysKnown = (schema.tables || []).some(function (t) { return (t.pk || []).length; });
+    function type(k, c) {
+      var hit = (m.nodes[k].t.cols || []).filter(function (x) { return x.n === c; })[0];
+      return hit ? hit.t : "";
+    }
+    Object.keys(m.nodes).forEach(function (k) {
+      var t = m.nodes[k].t;
+      (t.findings || []).forEach(function (f) {
+        var w = LEVEL_WEIGHT[f.level] || 1;
+        if (f.rule === "CAT-004") { /* more text dates in one table, more heat; at most double */
+          var n = (t.cols || []).filter(function (c) { return c.t === "text" && /_at$/.test(c.n); }).length;
+          w += Math.min(w, (n - 1) * 0.5);
+        }
+        out.push({ table: k, kind: RULE_KIND[f.rule] || "table", source: "audit", rule: f.rule, level: f.level, w: w, text: f.reason });
+      });
+      if (keysKnown && !(t.pk || []).length && (t.kind === "r" || t.kind === "p")) {
+        out.push({ table: k, kind: "key", source: "check", w: 4, text: "No primary key" });
+      }
+      if (t.live_estimate < 0 && t.bytes >= 1048576) {
+        out.push({ table: k, kind: "table", source: "check", w: 1, text: "Never analysed, so the row count is unknown" });
+      }
+    });
+    m.links.forEach(function (l, i) {
+      if (l.likely) {
+        out.push({ table: l.from, link: i, kind: "link", source: "check", w: 1,
+          text: "Likely link without a foreign key: " + l.cols.join(", ") + " → " + shortName(l.to) });
+        return;
+      }
+      l.cols.forEach(function (c, n) {
+        var a = type(l.from, c), b = type(l.to, l.toCols[n]);
+        if (a && b && a !== b) {
+          out.push({ table: l.from, link: i, kind: "link", source: "check", w: 4,
+            text: "Foreign key types differ: " + c + " is " + a + ", " + shortName(l.to) + "." + l.toCols[n] + " is " + b });
+        }
+      });
+    });
+    return out;
+  }
+
+  function step(w) { return !w ? 0 : w <= 2 ? 1 : w <= 4 ? 2 : w < 8 ? 3 : 4; }
+
+  /* on: {kind: bool}. Areas use the average per table, so a large area is not hot only for its size. */
+  function heat(m, issues, on) {
+    var h = { tables: {}, keys: {}, links: {}, areas: {}, flows: {} };
+    issues.forEach(function (x) {
+      if (on && !on[x.kind]) return;
+      h.tables[x.table] = (h.tables[x.table] || 0) + x.w;
+      if (x.kind === "key") h.keys[x.table] = (h.keys[x.table] || 0) + x.w;
+      if (x.link != null) h.links[x.link] = (h.links[x.link] || 0) + x.w;
+    });
+    m.areas.forEach(function (a) {
+      var hot = a.keys.filter(function (k) { return h.tables[k]; });
+      var avg = hot.reduce(function (n, k) { return n + h.tables[k]; }, 0) / a.keys.length;
+      var peak = Math.max.apply(null, [0].concat(hot.map(function (k) { return step(h.tables[k]); })));
+      var s = !avg ? 0 : avg < 0.75 ? 1 : avg < 1.5 ? 2 : avg < 3 ? 3 : 4;
+      h.areas[a.id] = { step: peak === 4 ? Math.max(s, 3) : s, hot: hot.length, avg: avg };
+    });
+    Object.keys(h.links).forEach(function (i) {
+      var l = m.links[i], a = m.nodes[l.from].area, b = m.nodes[l.to].area;
+      if (a === b) return;
+      [a + "|" + b, b + "|" + a].forEach(function (k) { h.flows[k] = Math.max(h.flows[k] || 0, h.links[i]); });
+    });
+    return h;
+  }
+
   /* ── Rendering ─────────────────────────────────────────── */
   function esc(s) {
     return String(s == null ? "" : s).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;").replace(/'/g, "&#39;");
@@ -590,13 +665,14 @@
       else if (!cross && a.kind !== "star" && d.indexOf("C") > 0) { vx = other.x > pt.x ? 1 : -1; vy = 0; }
       return '<text x="' + (pt.x + vx * off - vy * 8) + '" y="' + (pt.y + vy * off + vx * 8 + 4 - (vx ? 14 : 0) * Math.abs(vx)) + '">' + text + "</text>";
     }
-    return '<g class="fleet-schema-link' + (l.likely ? " is-likely" : "") + (cross ? " is-cross" : "") + '" data-i="' + i + '"><path d="' + d + '"/>'
+    return '<g class="fleet-schema-link' + (l.likely ? " is-likely" : "") + (cross ? " is-cross" : "") + '" data-i="' + i + '" data-heat="' + (l.heat || 0) + '"><path d="' + d + '"/>'
       + tag(p, q, l.card === "1:1" ? "1" : "N") + tag(q, p, "1") + "</g>";
   }
 
   function card(n, m) {
     var t = n.t, f = t.findings || [], fk = uniq((t.fk_cols || []));
-    var title = shortName(n.k) + "\n" + ROLES[n.role].label + ": " + n.why + "\nArea: " + n.areaWhy;
+    var title = shortName(n.k) + "\n" + ROLES[n.role].label + ": " + n.why + "\nArea: " + n.areaWhy
+      + (n.issues.length ? "\n\n" + n.issues.map(function (x) { return (x.rule ? x.level + " " + x.rule : "Check") + ": " + x.text; }).join("\n") : "");
     var badge = f.length ? '<span class="fleet-schema-card__flag fleet-db-level fleet-db-level--' + worst(f).toLowerCase() + '">' + worst(f) + " · " + f.length + "</span>" : "";
     var keys = "";
     if (n.role !== "dictionary") {
@@ -616,6 +692,11 @@
     if (el._schemaMapOff) el._schemaMapOff();
     var m = build(schema), areaBy = {};
     m.areas.forEach(function (a) { areaBy[a.id] = a; });
+    var issues = findIssues(schema, m), kindOn = {}, kindCount = {};
+    Object.keys(HEAT_KINDS).forEach(function (k) { kindOn[k] = true; kindCount[k] = 0; });
+    Object.keys(m.nodes).forEach(function (k) { m.nodes[k].issues = []; });
+    issues.forEach(function (x) { m.nodes[x.table].issues.push(x); kindCount[x.kind]++; });
+    var unknown = opts.unknown || [];
     var counts = {};
     Object.keys(m.nodes).forEach(function (k) { counts[m.nodes[k].role] = (counts[m.nodes[k].role] || 0) + 1; });
     var likely = m.links.filter(function (l) { return l.likely; }).length;
@@ -633,6 +714,7 @@
       + m.areas.slice().sort(function (a, b) { return a.title < b.title ? -1 : 1; }).map(function (a) { return '<option value="' + esc(a.id) + '">' + esc(a.title) + " (" + a.keys.length + ")</option>"; }).join("") + "</select>"
       + '<label class="form-check form-check-inline small mb-0"><input class="form-check-input" type="checkbox" data-act="findings"> Findings only</label>'
       + (likely ? '<label class="form-check form-check-inline small mb-0" title="Same column name and type as a known key, but no foreign key in the database"><input class="form-check-input" type="checkbox" data-act="likely" checked> Likely links (' + likely + ")</label>" : "")
+      + '<label class="form-check form-switch form-check-inline small mb-0"><input class="form-check-input" type="checkbox" role="switch" data-act="heat"> Heatmap</label>'
       + '<span class="btn-group btn-group-sm ms-auto"><button type="button" class="btn btn-outline-secondary" data-act="out" aria-label="Zoom out">−</button>'
       + '<button type="button" class="btn btn-outline-secondary" data-act="fit">Fit</button>'
       + '<button type="button" class="btn btn-outline-secondary" data-act="in" aria-label="Zoom in">+</button>'
@@ -640,12 +722,23 @@
       + '<div class="fleet-schema-map__roles">' + Object.keys(ROLES).filter(function (r) { return counts[r]; }).map(function (r) {
         return '<button type="button" data-role="' + r + '" aria-pressed="false" title="' + esc(ROLES[r].hint) + '"><i></i>' + esc(ROLES[r].label) + " <span>" + counts[r] + "</span></button>";
       }).join("") + "</div>"
+      + '<div class="fleet-schema-heatbar" hidden><span class="fleet-schema-heatbar__scale">' + HEAT_LABELS.map(function (t, i) { return '<span><i data-heat="' + i + '"></i>' + t + "</span>"; }).join("") + "</span>"
+      + '<span class="fleet-schema-heatbar__kinds" role="group" aria-label="Issue types">' + Object.keys(HEAT_KINDS).map(function (k) {
+        return '<button type="button" data-heat-kind="' + k + '" aria-pressed="true"' + (kindCount[k] ? "" : " disabled") + ">" + esc(HEAT_KINDS[k]) + " <span>" + kindCount[k] + "</span></button>";
+      }).join("") + "</span>"
+      + '<span class="fleet-schema-heatbar__top"></span>'
+      + '<p>Audit findings weigh by level (P0 most). Checks on keys, links and statistics come from the collected schema and are not audit findings.'
+      + (unknown.length ? " <strong>No heat does not mean no problem:</strong> " + unknown.length + " audit rules have no data here (" + esc(unknown.join(", ")) + ")." : "") + "</p></div>"
       + '<div class="fleet-schema-map__view" tabindex="0" role="region" aria-label="Schema map"><div class="fleet-schema-map__world" style="width:' + m.w + "px;height:" + m.h + 'px">'
       + '<svg class="fleet-schema-map__flows" width="' + m.w + '" height="' + m.h + '" aria-hidden="true">' + flowsSvg + "</svg>"
       + m.areas.map(function (a) {
         return '<div class="fleet-schema-area" data-area="' + esc(a.id) + '" style="left:' + a.x + "px;top:" + a.y + "px;width:" + a.w + "px;height:" + a.h + 'px">'
-          + '<button type="button" class="fleet-schema-area__head" data-goto="' + esc(a.id) + '"><strong>' + esc(a.title) + "</strong><span>" + a.keys.length + " tables · " + fmtBytes(a.bytes) + "</span></button></div>";
+          + '<button type="button" class="fleet-schema-area__head" data-goto="' + esc(a.id) + '"><strong>' + esc(a.title) + "</strong><span>" + a.keys.length + " tables · " + fmtBytes(a.bytes) + '<em></em></span></button></div>';
       }).join("")
+      + '<div class="fleet-schema-heat" aria-hidden="true">' + Object.keys(m.nodes).filter(function (k) { return m.nodes[k].issues.length; }).map(function (k) {
+        var n = m.nodes[k];
+        return '<i data-blob="' + esc(k) + '" style="left:' + (n.x - 70) + "px;top:" + (n.y - 60) + "px;width:" + (n.w + 140) + "px;height:" + (n.h + 120) + 'px"></i>';
+      }).join("") + "</div>"
       + '<svg class="fleet-schema-map__links" width="' + m.w + '" height="' + m.h + '" aria-hidden="true"><g data-layer="in">'
       + m.links.map(function (l, i) { return l.inside && l.from !== l.to ? linkSvg(m, l, i, false) : ""; }).join("") + "</g></svg>"
       + m.areas.map(function (a) {
@@ -695,6 +788,33 @@
       box.classList.toggle("is-filtered", !!(role || onlyFindings || q));
       return hits;
     }
+    function paint() {
+      var h = heat(m, issues, kindOn);
+      m.links.forEach(function (l, i) { l.heat = step(h.links[i]); });
+      Object.keys(cards).forEach(function (k) {
+        cards[k].dataset.heat = step(h.tables[k]);
+        cards[k].classList.toggle("has-key-heat", !!h.keys[k]);
+      });
+      el.querySelectorAll("[data-blob]").forEach(function (b) { b.dataset.heat = step(h.tables[b.dataset.blob]); });
+      el.querySelectorAll(".fleet-schema-link").forEach(function (g) { g.dataset.heat = m.links[g.dataset.i].heat; });
+      el.querySelectorAll(".fleet-schema-flow").forEach(function (g) { g.dataset.heat = step(h.flows[g.dataset.from + "|" + g.dataset.to]); });
+      el.querySelectorAll(".fleet-schema-area").forEach(function (a) {
+        var s = h.areas[a.dataset.area];
+        a.dataset.heat = s.step;
+        a.querySelector("em").textContent = " · " + s.hot + " with issues";
+      });
+      var top = Object.keys(h.tables).sort(function (a, b) { return h.tables[b] - h.tables[a] || (m.nodes[b].t.bytes || 0) - (m.nodes[a].t.bytes || 0); }).slice(0, 5);
+      el.querySelector(".fleet-schema-heatbar__top").innerHTML = top.length ? "Hottest: " + top.map(function (k) {
+        return '<button type="button" data-hot="' + esc(k) + '"><i data-heat="' + step(h.tables[k]) + '"></i>' + esc(shortName(k)) + "</button>";
+      }).join("") : "No issues in the selected types";
+    }
+    function setHeat(on) {
+      box.classList.toggle("is-heat", on);
+      el.querySelector(".fleet-schema-heatbar").hidden = !on;
+      el.querySelector('[data-act="heat"]').checked = on;
+      try { localStorage.setItem("fleet.dbSchemaHeat", on ? "1" : "0"); } catch (e) { /* storage blocked */ }
+    }
+    function near(n) { frame({ x: n.x - 420, y: n.y - 260, w: n.w + 840, h: n.h + 520 }); }
     function trace(k) {
       var near = {}, top = "";
       near[k] = true;
@@ -761,7 +881,14 @@
     el.onclick = function (e) {
       var b = e.target.closest("button");
       if (!b || moved) { moved = false; return; }
-      if (b.dataset.schemaTable) { if (opts.onTable) opts.onTable(b.dataset.schemaTable); return; }
+      if (b.dataset.schemaTable) { if (opts.onTable) opts.onTable(b.dataset.schemaTable, m.nodes[b.dataset.schemaTable].issues); return; }
+      if (b.dataset.hot) { near(m.nodes[b.dataset.hot]); return; }
+      if (b.dataset.heatKind) {
+        kindOn[b.dataset.heatKind] = !kindOn[b.dataset.heatKind];
+        b.setAttribute("aria-pressed", String(kindOn[b.dataset.heatKind]));
+        paint();
+        return;
+      }
       if (b.dataset.goto) { frame(areaBy[b.dataset.goto]); return; }
       if (b.dataset.role) {
         role = role === b.dataset.role ? null : b.dataset.role;
@@ -776,7 +903,9 @@
     el.querySelector(".fleet-schema-map__areas").addEventListener("change", function (e) { if (e.target.value) frame(areaBy[e.target.value]); else fit(); });
     el.querySelectorAll("input[data-act]").forEach(function (c) {
       c.addEventListener("change", function () {
-        if (c.dataset.act === "findings") { onlyFindings = c.checked; filter(); } else box.classList.toggle("hide-likely", !c.checked);
+        if (c.dataset.act === "findings") { onlyFindings = c.checked; filter(); }
+        else if (c.dataset.act === "heat") { setHeat(c.checked); fit(); }
+        else box.classList.toggle("hide-likely", !c.checked);
       });
     });
     var find = el.querySelector(".fleet-schema-map__find");
@@ -785,11 +914,15 @@
       if (e.key !== "Enter") return;
       var hits = filter(), q = query.trim().toLowerCase();
       var n = hits.filter(function (h) { return shortName(h.k).toLowerCase() === q; })[0] || hits.filter(function (h) { return h.k.toLowerCase().indexOf(q) >= 0; })[0] || hits[0];
-      if (n) frame({ x: n.x - 420, y: n.y - 260, w: n.w + 840, h: n.h + 520 });
+      if (n) near(n);
     });
+    paint();
+    var saved = null;
+    try { saved = localStorage.getItem("fleet.dbSchemaHeat"); } catch (e) { /* storage blocked */ }
+    setHeat(saved === "1");
     fit();
     return m;
   }
 
-  return { build: build, mount: mount, ROLES: ROLES };
+  return { build: build, findIssues: findIssues, heat: heat, step: step, mount: mount, ROLES: ROLES };
 });

@@ -43,14 +43,14 @@ SCHEMA = {
 }
 
 
-def _build() -> dict:
+def _build(expr: str = "M.build(s)") -> dict:
     node = shutil.which("node")
     if not node:
         pytest.skip("node is not installed")
     js = (
         f"const M=require({json.dumps(str(STATIC / 'db-schema-map.js'))});"
         "const s=JSON.parse(require('fs').readFileSync(0));"
-        "process.stdout.write(JSON.stringify(M.build(s)))"
+        f"process.stdout.write(JSON.stringify({expr}))"
     )
     out = subprocess.run([node, "-e", js], input=json.dumps(SCHEMA), capture_output=True, text=True, timeout=20)
     assert out.returncode == 0, out.stderr
@@ -85,3 +85,21 @@ def test_map_is_served_and_loaded_before_its_user() -> None:
     assert html.index("/admin/db-schema-map.js") < html.index("/admin/db-audits.js")
     main = (STATIC.parent / "main.py").read_text(encoding="utf-8")
     assert 'path == "/admin/db-schema-map.js"' in main
+
+
+def test_heat_covers_tables_keys_and_links_and_follows_type_toggles() -> None:
+    expr = (
+        "(()=>{const t=n=>s.tables.find(x=>x.table===n);"
+        "t('loose_state').pk=[];t('gadgets').findings=[{rule:'CAT-001',level:'P1',reason:'r'}];"
+        "t('widgets').cols[1].t='text';const m=M.build(s),i=M.findIssues(s,m);"
+        "return {i,all:M.heat(m,i),keys:M.heat(m,i,{key:true})}})()"
+    )
+    r = _build(expr)
+    got = {(x["table"].removeprefix("public."), x["kind"], x["source"]) for x in r["i"]}
+    assert ("loose_state", "key", "check") in got
+    assert ("gadgets", "column", "audit") in got
+    assert ("widgets", "link", "check") in got
+    assert ("widget_notes", "link", "check") in got
+    assert "public.widget_gadgets" not in r["all"]["tables"]
+    assert list(r["keys"]["tables"]) == ["public.loose_state"]
+    assert r["keys"]["links"] == {}
