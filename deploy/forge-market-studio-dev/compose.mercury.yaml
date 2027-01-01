@@ -1,0 +1,82 @@
+# Mercury DEV stack — Market Studio UI+API only. Postgres stays on Granite.
+# The pg-relay sidecar presents Granite loopback :15433 as pg-relay:5432.
+name: ${FORGE_MARKET_COMPOSE_PROJECT:-forge-market-studio-dev}
+
+services:
+  pg-relay:
+    image: ${FORGE_PG_RELAY_IMAGE:-python:3.12-slim}
+    container_name: ${FORGE_MARKET_PG_RELAY_CONTAINER:-forge-market-pg-relay-dev}
+    restart: unless-stopped
+    working_dir: /opt
+    environment:
+      PYTHONPATH: /opt
+      FORGE_PG_RELAY_LISTEN_HOST: "0.0.0.0"
+      FORGE_PG_RELAY_LISTEN_PORT: "5432"
+      FORGE_PG_RELAY_URL: ${FORGE_PG_RELAY_URL:-wss://granite.forgedc.net/pg-relay}
+      FORGE_PG_RELAY_SECRET: ${FORGE_PG_RELAY_SECRET:-}
+    volumes:
+      - ${FORGE_FLEET_ROOT:-/opt/forge-fleet}/fleet_server:/opt/fleet_server:ro
+    command: ["python", "-m", "fleet_server.pg_relay_client"]
+    healthcheck:
+      test: ["CMD-SHELL", "python -c \"import socket; s=socket.create_connection(('127.0.0.1',5432),2); s.close()\""]
+      interval: 10s
+      timeout: 5s
+      retries: 8
+      start_period: 10s
+
+  market-app:
+    logging:
+      driver: json-file
+      options:
+        max-size: "50m"
+        max-file: "5"
+    build:
+      context: ${FORGE_MARKET_ROOT:-../../../forge-market}
+      dockerfile: ${FORGE_MARKET_DOCKERFILE:-Dockerfile}
+      args:
+        INCLUDE_STUDIO_UI: ${INCLUDE_STUDIO_UI:-1}
+        FORGE_MARKET_GIT_SHA: ${FORGE_MARKET_GIT_SHA:-}
+        FORGE_MARKET_BACKEND_VERSION: ${FORGE_MARKET_BACKEND_VERSION:-}
+        FORGE_MARKET_REQS_HASH: ${FORGE_MARKET_REQS_HASH:-}
+    image: ${FORGE_MARKET_APP_IMAGE:-forge-market-app:studio}
+    container_name: ${FORGE_MARKET_APP_CONTAINER:-forge-market-app-dev}
+    command: ["python", "studio-server/studio_multiprocess.py"]
+    restart: unless-stopped
+    depends_on:
+      pg-relay:
+        condition: service_healthy
+    ports:
+      - "127.0.0.1:${FORGE_MARKET_STUDIO_HOST_PORT:-19793}:9792"
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    environment:
+      FORGE_MARKET_DATABASE_URL: ${FORGE_MARKET_DATABASE_URL:-postgresql://forge_market:forge_market_dev@pg-relay:5432/forge_market}
+      FORGE_MARKET_DATA_DIR: /app/data
+      FORGE_MARKET_STUDIO_PORT: "9792"
+      FORGE_MARKET_STUDIO_API_TOKEN: ${FORGE_MARKET_STUDIO_API_TOKEN:-}
+      FORGE_MARKET_BIND_HOST: "0.0.0.0"
+      FORGE_MARKET_CONTAINER: "1"
+      FORGE_MARKET_API_ONLY: ${FORGE_MARKET_API_ONLY:-0}
+      FORGE_MARKET_GOOGLE_LOGIN: ${FORGE_MARKET_GOOGLE_LOGIN:-1}
+      FORGE_MARKET_SEC_CONTACT: ${FORGE_MARKET_SEC_CONTACT:-}
+      FORGE_MARKET_GIT_SHA: ${FORGE_MARKET_GIT_SHA:-}
+      FORGE_MARKET_BACKEND_VERSION: ${FORGE_MARKET_BACKEND_VERSION:-}
+      FORGE_MARKET_PERIOD_COMPLETION_V3: ${FORGE_MARKET_PERIOD_COMPLETION_V3:-1}
+      FORGE_MARKET_ENV: ${FORGE_MARKET_ENV:-dev}
+      ECOSYSTEM_STORE_ROOT: ${ECOSYSTEM_STORE_ROOT:-/ecosystem-store}
+      FORGE_ECOSYSTEM_BROKER_URL: ${FORGE_ECOSYSTEM_BROKER_URL:-}
+      FORGE_ECOSYSTEM_BROKER_TOKEN: ${FORGE_ECOSYSTEM_BROKER_TOKEN:-}
+      FORGE_ECOSYSTEM_SOURCE: ${FORGE_ECOSYSTEM_SOURCE:-auto}
+    volumes:
+      - appdata:/app/data
+      - ${ECOSYSTEM_STORE_HOST_PATH:-/var/lib/forge-market/ecosystem-store}:/ecosystem-store:ro
+    healthcheck:
+      test: ["CMD-SHELL", "curl -fsS http://127.0.0.1:9792/health >/dev/null"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+      start_period: 45s
+
+volumes:
+  appdata:
+    name: ${FORGE_MARKET_APPDATA_VOLUME:-forge_market_studio_dev_data}

@@ -949,6 +949,41 @@ class FleetHandler(BaseHTTPRequestHandler):
         dest = (self.headers.get("Sec-Fetch-Dest") or "").lower()
         return dest == "document"
 
+    def _handle_pg_relay(self) -> None:
+        import socket
+
+        from fleet_server import pg_relay, pg_relay_ws
+
+        data_dir = Path(str(getattr(self.server, "fleet_data_dir", ".") or ".")).resolve()
+        if not pg_relay.is_enabled(data_dir):
+            self._send(503, {"ok": False, "error": "relay_stopped"})
+            return
+        if not pg_relay_ws.is_websocket_upgrade(self.headers):
+            self._send(426, {"ok": False, "error": "upgrade_required"})
+            return
+        if not pg_relay.secret_matches(data_dir, pg_relay.presented_secret(self.headers)):
+            self._send(401, {"ok": False, "error": "unauthorized"})
+            return
+        key = str(self.headers.get("Sec-WebSocket-Key") or "").strip()
+        if not key:
+            self._send(400, {"ok": False, "error": "missing_websocket_key"})
+            return
+        host, port = pg_relay.pg_target()
+        try:
+            upstream = socket.create_connection((host, port), 5)
+        except OSError as exc:
+            self._send(503, {"ok": False, "error": "postgres_unreachable", "detail": str(exc)[:200]})
+            return
+        try:
+            self.connection.sendall(pg_relay_ws.handshake_response(key))
+            pg_relay_ws.bridge_websocket_to_tcp(self.connection, upstream, b"")
+        finally:
+            try:
+                upstream.close()
+            except OSError:
+                pass
+            self.close_connection = True
+
     def _send_unauthorized(self) -> None:
         if self._browser_navigation():
             html = (
@@ -984,6 +1019,9 @@ class FleetHandler(BaseHTTPRequestHandler):
             "/_forge_auth/admin/start",
         }:
             self._handle_market_auth(path)
+            return
+        if path == "/pg-relay":
+            self._handle_pg_relay()
             return
         if path == "/admin":
             self.send_response(302)
@@ -1481,6 +1519,15 @@ class FleetHandler(BaseHTTPRequestHandler):
             from fleet_server import forge_market_env
 
             self._send(200, forge_market_env.status())
+            return
+        if path == "/v1/admin/forge-market-dev-pg-relay":
+            if not self._auth_ok():
+                self._send_unauthorized()
+                return
+            from fleet_server import pg_relay
+
+            data_dir_p = Path(str(getattr(self.server, "fleet_data_dir", ".") or ".")).resolve()
+            self._send(200, pg_relay.status(data_dir_p))
             return
         if path == "/v1/admin/forge-market-pattern-rollups-backfill-log":
             self._send(200, forge_market_pattern_rollups_backfill.read_backfill_log())
@@ -3010,6 +3057,109 @@ class FleetHandler(BaseHTTPRequestHandler):
 
             code, out = forge_market_env.update(body if isinstance(body, dict) else {})
             self._send(code, out)
+            return
+        if path == "/v1/admin/forge-market-dev-pg-relay":
+            if not self._auth_ok():
+                self._send_unauthorized()
+                return
+            from fleet_server import pg_relay
+
+            data_dir_p = Path(str(getattr(self.server, "fleet_data_dir", ".") or ".")).resolve()
+            code, out = pg_relay.handle_admin(data_dir_p, "POST", body if isinstance(body, dict) else {})
+            self._send(code, out)
+            return
+        if path == "/v1/admin/forge-market-dev-subset":
+            if not self._auth_ok():
+                self._send_unauthorized()
+                return
+            import subprocess
+
+            market_root = Path(
+                str((body or {}).get("forge_market_root") or os.environ.get("FORGE_MARKET_ROOT") or "")
+            )
+            candidates = [
+                market_root,
+                Path("/home/administrator/forge-market"),
+                Path.home() / "forge-market",
+            ]
+            root = next((p for p in candidates if p and (p / "src" / "forge_market").is_dir()), None)
+            if root is None:
+                self._send(400, {"ok": False, "error": "forge_market_root_missing"})
+                return
+            env = os.environ.copy()
+            env["PYTHONPATH"] = str(root / "src")
+            env["FORGE_MARKET_PROD_DATABASE_URL"] = str(
+                (body or {}).get("prod_url")
+                or "postgresql://forge_market:forge_market_dev@127.0.0.1:15432/forge_market"
+            )
+            env["FORGE_MARKET_DEV_DATABASE_URL"] = str(
+                (body or {}).get("dev_url")
+                or "postgresql://forge_market:forge_market_dev@127.0.0.1:15433/forge_market"
+            )
+            proc = subprocess.run(
+                ["python3", "-m", "forge_market.operator.dev_subset"],
+                cwd=str(root),
+                env=env,
+                capture_output=True,
+                text=True,
+                timeout=3600,
+                check=False,
+            )
+            payload: dict[str, Any]
+            try:
+                payload = json.loads(proc.stdout.strip().splitlines()[-1]) if proc.stdout.strip() else {}
+            except json.JSONDecodeError:
+                payload = {"ok": False, "error": "subset_output_invalid", "stdout": proc.stdout[-400:]}
+            if proc.returncode != 0:
+                payload.setdefault("ok", False)
+                payload["stderr"] = (proc.stderr or "")[-400:]
+            self._send(200 if payload.get("ok") else 500, payload)
+            return
+        if path == "/v1/admin/forge-market-dev-retire-app":
+            if not self._auth_ok():
+                self._send_unauthorized()
+                return
+            import subprocess
+
+            mercury = str((body or {}).get("mercury_health_url") or "").strip()
+            if mercury:
+                import urllib.request
+
+                try:
+                    with urllib.request.urlopen(mercury, timeout=8) as resp:
+                        raw = resp.read().decode("utf-8", errors="replace")
+                    health = json.loads(raw) if raw else {}
+                except (OSError, json.JSONDecodeError, ValueError) as exc:
+                    self._send(503, {"ok": False, "error": "mercury_dev_unhealthy", "detail": str(exc)[:200]})
+                    return
+                if str(health.get("service") or "") != "forge-market-studio":
+                    self._send(503, {"ok": False, "error": "mercury_dev_unhealthy", "health": health})
+                    return
+            proc = subprocess.run(
+                ["docker", "stop", "forge-market-app-dev"],
+                capture_output=True,
+                text=True,
+                timeout=60,
+                check=False,
+            )
+            if proc.returncode != 0:
+                self._send(
+                    500,
+                    {
+                        "ok": False,
+                        "error": "stop_failed",
+                        "detail": (proc.stderr or proc.stdout or "")[-300:],
+                    },
+                )
+                return
+            self._send(
+                200,
+                {
+                    "ok": True,
+                    "stopped": "forge-market-app-dev",
+                    "kept": "forge-market-postgres-dev",
+                },
+            )
             return
         if path == "/v1/admin/forge-market-studio-rollout":
             sync = str(body.get("sync") or "").strip().lower() in ("1", "true", "yes")

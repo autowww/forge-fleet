@@ -40,6 +40,11 @@ def _p(regex: str) -> re.Pattern[str]:
 # Prefix routes registered before the catch-all unknown handler.
 ROUTE_SPECS: tuple[RouteSpec, ...] = (
     RouteSpec(_p("/v1/health"), frozenset({"GET"}), "public", "public", "health"),
+    RouteSpec(_p("/pg-relay"), frozenset({"GET"}), "public", "proxy", "pg_relay_ws"),
+    RouteSpec(_p("/v1/admin/forge-market-dev-pg-relay"), frozenset({"GET"}), "admin", "read", "admin_pg_relay_status"),
+    RouteSpec(_p("/v1/admin/forge-market-dev-pg-relay"), frozenset({"POST"}), "admin", "mutate", "admin_pg_relay_mutate"),
+    RouteSpec(_p("/v1/admin/forge-market-dev-subset"), frozenset({"POST"}), "admin", "heavy", "admin_dev_subset"),
+    RouteSpec(_p("/v1/admin/forge-market-dev-retire-app"), frozenset({"POST"}), "admin", "mutate", "admin_dev_retire_app"),
     RouteSpec(_p("/v1/host/link-probe"), frozenset({"GET"}), "read:links", "heavy", "link_probe"),
     RouteSpec(_p("/v1/auth/session"), frozenset({"POST"}), "public", "mutate", "auth_session"),
     RouteSpec(_p("/v1/auth/sessions"), frozenset({"GET"}), "admin", "read", "auth_sessions_list"),
