@@ -3176,14 +3176,16 @@ class FleetHandler(BaseHTTPRequestHandler):
                 ).returncode == 0
             )
             if _has_docker:
+                # Mount the full repo root so paths.REPO_ROOT (parents[2] of paths.py)
+                # resolves to /fm_root, which is needed to locate watchlist YAML files.
                 proc = subprocess.run(
                     [
                         "docker", "run", "--rm",
                         "--network", "host",
-                        "-v", f"{root}/src:/fm_src:ro",
+                        "-v", f"{root}:/fm_root:ro",
                         "-e", f"FORGE_MARKET_PROD_DATABASE_URL={prod_url}",
                         "-e", f"FORGE_MARKET_DEV_DATABASE_URL={dev_url}",
-                        "-e", "PYTHONPATH=/fm_src",
+                        "-e", "PYTHONPATH=/fm_root/src",
                         "python:3.12-slim",
                         "bash", "-c",
                         "pip install -q 'psycopg[binary]' pyyaml && python3 -m forge_market.operator.dev_subset",
