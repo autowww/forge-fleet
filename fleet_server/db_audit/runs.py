@@ -57,12 +57,21 @@ def collect_local_target(target: dict[str, Any], collector: CollectFn | None = N
         elif "timeout" in reason.lower():
             reason = "timeout"
         return {"status": "error", "reason": reason, "observations": {}}
+    # Include the top-20 tables by byte size so the UI can render a table-level explorer.
+    # Only schema, table, bytes, live_estimate are kept (no column/FK detail in receipt).
+    raw_parents = snapshot.get("parents") or []
+    parents_top20 = [
+        {"schema": p.get("schema", ""), "table": p.get("table", ""),
+         "bytes": int(p.get("bytes") or 0), "live_estimate": int(p.get("live_estimate") or 0)}
+        for p in sorted(raw_parents, key=lambda x: int(x.get("bytes") or 0), reverse=True)[:20]
+    ]
     return {
         "status": "ok",
         "reason": "",
         "digest": snapshot.get("digest") or _digest(snapshot.get("observations") or {}),
         "observations": snapshot.get("observations") or {},
         "engine": snapshot.get("engine"),
+        "parents_top20": parents_top20,
     }
 
 

@@ -770,23 +770,31 @@
         </div><!-- /latest -->
 
         <!-- ═══════════════════════════════════════════════════════
-             MODE: SCHEMA DIAGRAM
+             MODE: SCHEMA EXPLORER (two-panel: DB selector + detail)
              ═══════════════════════════════════════════════════════ -->
         <div id="fleet-db-audit-schema" class="d-none">
-          <section class="card border-secondary-subtle">
-            <div class="card-body">
-              <div class="fleet-console-toolbar mb-3">
-                <div>
-                  <h3 class="h6 mb-0">Cluster schema diagram</h3>
-                  <p class="small text-body-secondary mb-0">Audit subjects and their RAG status — click any node to see its findings.</p>
-                </div>
-                <span class="small text-body-secondary" id="fleet-db-audit-schema-meta" aria-live="polite"></span>
-              </div>
-              <div class="overflow-auto pb-2" id="fleet-db-audit-schema-inner" aria-live="polite">
-                <p class="small text-body-secondary mb-0 placeholder-wave"><span class="placeholder col-5"></span></p>
+          <div class="fleet-console-toolbar mb-2">
+            <div>
+              <h3 class="h6 mb-0">Schema explorer</h3>
+              <p class="small text-body-secondary mb-0">Select a database to see its audit rule findings and table overview.</p>
+            </div>
+            <span class="small text-body-secondary" id="fleet-db-audit-schema-meta" aria-live="polite"></span>
+          </div>
+          <div class="fleet-db-schema-pane">
+            <!-- LEFT: DB subject list -->
+            <div class="fleet-db-schema-sidebar" id="fleet-db-audit-schema-sidebar">
+              <div class="fleet-db-schema-sidebar-head">Subjects</div>
+              <div id="fleet-db-audit-schema-subject-list" aria-live="polite">
+                <div class="fleet-db-schema-subject placeholder-wave"><span class="placeholder col-8"></span></div>
+                <div class="fleet-db-schema-subject placeholder-wave"><span class="placeholder col-6"></span></div>
+                <div class="fleet-db-schema-subject placeholder-wave"><span class="placeholder col-7"></span></div>
               </div>
             </div>
-          </section>
+            <!-- RIGHT: DB detail (rule flowchart + table list) -->
+            <div class="fleet-db-schema-content" id="fleet-db-audit-schema-detail">
+              <p class="small text-body-secondary mb-0 ps-1">← Select a database subject to explore.</p>
+            </div>
+          </div>
         </div><!-- /schema -->
 
         <!-- ═══════════════════════════════════════════════════════
