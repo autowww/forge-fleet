@@ -555,6 +555,14 @@ EOF
     else
       log "WARN: FORGE_FLEET_BEARER_TOKEN unset; news extraction cannot queue from the studio container"
     fi
+    # Ensure FORGE_MARKET_STUDIO_API_TOKEN is set (gateway bearer injection depends on it).
+    if ! grep -q '^FORGE_MARKET_STUDIO_API_TOKEN=' .env 2>/dev/null || [[ "$(grep -E '^FORGE_MARKET_STUDIO_API_TOKEN=' .env | cut -d= -f2- | tr -d '"')" == "" ]]; then
+      _new_studio_tok="$(python3 -c 'import secrets; print(secrets.token_urlsafe(32))')"
+      _persist_compose_env_key FORGE_MARKET_STUDIO_API_TOKEN "${_new_studio_tok}"
+      log "FORGE_MARKET_STUDIO_API_TOKEN generated and persisted (value not logged)"
+    else
+      log "FORGE_MARKET_STUDIO_API_TOKEN already set in compose .env"
+    fi
     _persist_mercury_ibgw_bearer
     _ensure_ibgw_ingest_plugin
     if [[ -z "${FORGE_MLX_BEARER:-}" ]]; then

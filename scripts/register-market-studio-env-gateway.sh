@@ -60,9 +60,19 @@ die() { log "ERROR: $*"; exit 1; }
 
 [[ -n "$TOK" ]] || die "set FLEET_BEARER_TOKEN or FORGE_FLEET_BEARER_TOKEN"
 
+# Read Studio API token from env or compose .env to inject directly (avoids stale bearer after git resets).
+STUDIO_API_TOKEN="${FORGE_MARKET_STUDIO_API_TOKEN:-}"
+if [[ -z "$STUDIO_API_TOKEN" && -f "${COMPOSE_ROOT}/.env" ]]; then
+  STUDIO_API_TOKEN="$(grep -E '^FORGE_MARKET_STUDIO_API_TOKEN=' "${COMPOSE_ROOT}/.env" 2>/dev/null | cut -d= -f2- | tr -d '"' || true)"
+fi
+
 PAYLOAD="{\"upstream\":\"${UPSTREAM}\",\"inject_bearer\":true,\"app_bearer_env\":\"FORGE_MARKET_STUDIO_API_TOKEN\""
 if [[ "$FORGE_MARKET_ENV" == "prod" || "$FORGE_MARKET_ENV" == "production" ]]; then
   PAYLOAD="${PAYLOAD},\"compose_root\":\"${COMPOSE_ROOT}\""
+fi
+if [[ -n "$STUDIO_API_TOKEN" ]]; then
+  PAYLOAD="${PAYLOAD},\"upstream_bearer\":\"${STUDIO_API_TOKEN}\""
+  log "upstream_bearer set from FORGE_MARKET_STUDIO_API_TOKEN (value not logged)"
 fi
 PAYLOAD="${PAYLOAD}}"
 
