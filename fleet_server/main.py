@@ -3173,12 +3173,27 @@ class FleetHandler(BaseHTTPRequestHandler):
                 return
 
             # POST — start or re-start the subset copy in a background thread.
-            if _status_file.exists():
+            _force = bool((body or {}).get("force"))
+            if _status_file.exists() and not _force:
                 try:
                     _prev = json.loads(_status_file.read_text())
                     if _prev.get("running"):
-                        self._send(409, {"ok": False, "error": "subset_already_running"})
-                        return
+                        # Treat as stale if started more than 20 min ago (daemon restart
+                        # kills the background thread but leaves running:true in the file).
+                        import datetime as _dt
+                        _started = _prev.get("started_at", "")
+                        _stale = False
+                        if _started:
+                            try:
+                                _age = (_dt.datetime.now(_dt.timezone.utc) -
+                                        _dt.datetime.fromisoformat(_started.replace("Z", "+00:00"))).total_seconds()
+                                _stale = _age > 1200  # 20 min
+                            except Exception:
+                                _stale = False
+                        if not _stale:
+                            self._send(409, {"ok": False, "error": "subset_already_running",
+                                            "started_at": _started})
+                            return
                 except Exception:
                     pass
 
