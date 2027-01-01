@@ -61,7 +61,10 @@ def dispatch(
             run_id = route[len(PREFIX + "/runs/") : -len("/export")].strip("/")
             return 200, _export_run(db_path, run_id, (qs.get("format") or ["json"])[0])
         if method == "GET" and route.startswith(PREFIX + "/runs/"):
+            # Accept only bare run IDs (16 hex chars); reject sub-paths like /results
             run_id = route[len(PREFIX + "/runs/") :].strip("/")
+            if "/" in run_id:
+                return 404, {"ok": False, "error": "not_found"}
             conn = store.connect(db_path)
             try:
                 ensure_tables(conn)
@@ -90,14 +93,20 @@ def dispatch(
                 ensure_tables(conn)
                 latest = list_runs(conn, limit=1)
                 findings = list_findings(conn, status="open")
-                return 200, {
+                target_rows = load_targets(data_dir)
+                resp: dict[str, Any] = {
                     "ok": True,
                     "latest_run": latest[0] if latest else None,
                     "open_findings": len(findings),
                     "p0": sum(1 for item in findings if item.get("level") == "P0"),
                     "p1": sum(1 for item in findings if item.get("level") == "P1"),
-                    "targets": len(load_targets(data_dir)),
+                    "targets": len(target_rows),
                 }
+                # Bundled response: ?include=targets returns the target list inline,
+                # saving one round-trip on initial load.
+                if "targets" in (qs.get("include") or []):
+                    resp["targets_list"] = [public_target(row) for row in target_rows]
+                return 200, resp
             finally:
                 conn.close()
     except ValueError as exc:
