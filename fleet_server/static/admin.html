@@ -593,37 +593,94 @@
         aria-labelledby="fleet-tab-db-audits-btn"
         tabindex="0"
       >
-        <section class="card mb-3 border-secondary-subtle shadow-sm">
+        <!-- Toolbar -->
+        <div class="fleet-console-toolbar mb-3">
+          <div>
+            <h2 class="h6 text-uppercase text-body-secondary mb-0">Database audits</h2>
+            <p class="small text-body-secondary mb-0">Read-only cluster findings. Missing evidence stays unknown. No repair actions.</p>
+          </div>
+          <div class="d-flex align-items-center gap-2">
+            <span id="fleet-db-audit-run-badge" class="badge text-bg-secondary d-none" aria-live="polite"></span>
+            <span id="fleet-db-audit-spinner" class="d-none" aria-hidden="true">
+              <span class="spinner-border spinner-border-sm text-secondary" role="status"><span class="visually-hidden">Running…</span></span>
+            </span>
+            <button type="button" class="btn btn-sm btn-primary" id="fleet-db-audit-start">Run cluster audit</button>
+            <button type="button" class="btn btn-sm btn-outline-secondary" id="fleet-db-audit-export">Export</button>
+          </div>
+        </div>
+
+        <!-- Error alert -->
+        <div id="fleet-db-audit-error" class="alert alert-danger small d-none mb-3" role="alert"></div>
+
+        <!-- Metric tiles -->
+        <div class="fleet-console-metrics mb-3" aria-label="Audit metrics">
+          <button type="button" class="fleet-console-metric" id="fleet-db-audit-tile-coverage" aria-label="Coverage">
+            <div class="label">Coverage bp</div>
+            <div class="value" id="fleet-db-audit-coverage">—</div>
+            <div class="hint text-body-secondary" id="fleet-db-audit-coverage-hint"></div>
+          </button>
+          <button type="button" class="fleet-console-metric" id="fleet-db-audit-tile-p0" aria-label="Open P0">
+            <div class="label">Open P0</div>
+            <div class="value" id="fleet-db-audit-p0">0</div>
+            <div class="hint text-body-secondary">Critical</div>
+          </button>
+          <button type="button" class="fleet-console-metric" id="fleet-db-audit-tile-p1" aria-label="Open P1">
+            <div class="label">Open P1</div>
+            <div class="value" id="fleet-db-audit-p1">0</div>
+            <div class="hint text-body-secondary">High</div>
+          </button>
+          <button type="button" class="fleet-console-metric" id="fleet-db-audit-tile-targets" aria-label="Enrolled targets">
+            <div class="label">Enrolled targets</div>
+            <div class="value" id="fleet-db-audit-targets-count">0</div>
+            <div class="hint text-body-secondary" id="fleet-db-audit-targets-hint"></div>
+          </button>
+        </div>
+
+        <!-- 2-col grid: targets map + needs attention -->
+        <div class="fleet-console-grid mb-3">
+          <!-- Enrolled targets map -->
+          <section class="card border-secondary-subtle" aria-label="Enrolled targets">
+            <div class="card-body">
+              <div class="fleet-console-toolbar">
+                <h3 class="h6 mb-0">Enrolled targets</h3>
+              </div>
+              <div class="fleet-console-map" id="fleet-db-audit-map" aria-live="polite">
+                <p class="small text-body-secondary mb-0">Open the DB audits panel to load targets.</p>
+              </div>
+            </div>
+          </section>
+
+          <!-- Needs attention (P0 / P1 findings) -->
+          <section class="card border-secondary-subtle" aria-label="Needs attention">
+            <div class="card-body">
+              <div class="fleet-console-toolbar">
+                <h3 class="h6 mb-0">Needs attention</h3>
+                <span class="badge text-bg-secondary" id="fleet-db-audit-issues-count" aria-live="polite">0</span>
+              </div>
+              <div id="fleet-db-audit-issues" aria-live="polite">
+                <p class="small text-body-secondary mb-0">Open the DB audits panel to load findings.</p>
+              </div>
+            </div>
+          </section>
+        </div>
+
+        <!-- All findings table -->
+        <section class="card border-secondary-subtle">
           <div class="card-body">
-            <div class="d-flex justify-content-between align-items-start gap-2 mb-3">
-              <div>
-                <h2 class="h6 text-uppercase text-body-secondary mb-1">Database audits</h2>
-                <p class="small text-body-secondary mb-0">Read-only cluster findings. Missing evidence stays unknown. No repair actions.</p>
-              </div>
-              <div class="d-flex gap-2">
-                <button type="button" class="btn btn-sm btn-primary" id="fleet-db-audit-start">Run cluster audit</button>
-                <button type="button" class="btn btn-sm btn-outline-secondary" id="fleet-db-audit-export">Export Markdown</button>
-              </div>
+            <div class="fleet-console-toolbar">
+              <h3 class="h6 mb-0">All findings</h3>
+              <span class="small text-body-secondary fleet-mono" id="fleet-db-audit-run-meta" aria-live="polite"></span>
             </div>
-            <div id="fleet-db-audit-error" class="alert alert-danger small d-none"></div>
-            <div class="row g-2 mb-3">
-              <div class="col-6 col-md-3"><div class="small text-body-secondary">Coverage bp</div><div id="fleet-db-audit-coverage">—</div></div>
-              <div class="col-6 col-md-3"><div class="small text-body-secondary">Open P0</div><div id="fleet-db-audit-p0">0</div></div>
-              <div class="col-6 col-md-3"><div class="small text-body-secondary">Open P1</div><div id="fleet-db-audit-p1">0</div></div>
-              <div class="col-6 col-md-3"><div class="small text-body-secondary">Enrolled targets</div><div id="fleet-db-audit-targets-count">0</div></div>
-            </div>
-            <p class="small mb-2">Latest run: <span id="fleet-db-audit-run-state">none</span></p>
-            <h3 class="h6">Enrolled targets</h3>
-            <div id="fleet-db-audit-targets" class="small text-body-secondary mb-3">Loading…</div>
-            <h3 class="h6">Open findings</h3>
             <div class="table-responsive">
-              <table class="table table-sm align-middle mb-0">
+              <table class="table table-sm table-hover align-middle mb-0">
                 <thead class="table-light">
                   <tr>
-                    <th>Priority</th><th>Rule</th><th>Subject</th><th>Value</th><th>Flag if</th><th>Proposal</th>
+                    <th>Level</th><th>Status</th><th>Rule</th><th>Subject</th><th>Value</th><th>Proposal</th>
                   </tr>
                 </thead>
-                <tbody id="fleet-db-audit-findings"><tr><td colspan="6" class="text-body-secondary">Open the tab to load findings.</td></tr></tbody>
+                <tbody id="fleet-db-audit-findings">
+                  <tr><td colspan="6" class="text-body-secondary small">Open the DB audits panel to load findings.</td></tr>
+                </tbody>
               </table>
             </div>
           </div>
