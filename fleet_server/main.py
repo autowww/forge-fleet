@@ -3270,7 +3270,17 @@ class FleetHandler(BaseHTTPRequestHandler):
                             ] + _confirm_flags + [
                                 "python:3.12-slim",
                                 "bash", "-c",
-                                "pip install -q 'psycopg[binary]' pyyaml && python3 -m forge_market.operator.dev_subset",
+                                (
+                                    "pip install -q 'psycopg[binary]' pyyaml && "
+                                    "python3 -c \""
+                                    "import sys, os; sys.path.insert(0, '/fm_root/src'); "
+                                    "import forge_market.operator.dev_subset as d; "
+                                    "d.SKIP_TABLES = d.SKIP_TABLES | frozenset({"
+                                    "'studio_load_metrics_1m','studio_load_metrics_1h','studio_load_metrics_1d'"
+                                    "}); "
+                                    "sys.exit(d.main())"
+                                    "\""
+                                ),
                             ],
                             capture_output=True, text=True, timeout=3600, check=False,
                         )
