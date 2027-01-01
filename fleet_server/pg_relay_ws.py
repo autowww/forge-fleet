@@ -7,6 +7,7 @@ import hashlib
 import os
 import select
 import socket
+import ssl
 from typing import Any
 
 GUID = "258EAFA5-E914-47DA-95CA-C5AB0DC85B11"
@@ -80,12 +81,29 @@ def handshake_response(sec_websocket_key: str) -> bytes:
     ).encode("ascii")
 
 
+def _ssl_pending(conn: socket.socket) -> bool:
+    pending = getattr(conn, "pending", None)
+    if not callable(pending):
+        return False
+    try:
+        return int(pending()) > 0
+    except Exception:
+        return False
+
+
+def _recv(conn: socket.socket, size: int) -> bytes | None:
+    try:
+        return conn.recv(size)
+    except (BlockingIOError, ssl.SSLWantReadError, ssl.SSLWantWriteError):
+        return None
+
+
 def _flush(conn: socket.socket, pending: bytearray) -> bool:
     if not pending:
         return True
     try:
         sent = conn.send(pending)
-    except BlockingIOError:
+    except (BlockingIOError, ssl.SSLWantReadError, ssl.SSLWantWriteError):
         return True
     if sent <= 0:
         return False
@@ -128,7 +146,10 @@ def bridge_websocket_to_tcp(client: socket.socket, upstream: socket.socket, rest
                 writers.append(upstream)
             if to_ws:
                 writers.append(client)
-            readable, writable, _ = select.select(readers, writers, [], _WS_IDLE)
+            timeout = 0.05 if _ssl_pending(client) else _WS_IDLE
+            readable, writable, _ = select.select(readers, writers, [], timeout)
+            if _ssl_pending(client) and client not in readable:
+                readable = list(readable) + [client]
             if not readable and not writable:
                 to_ws.extend(encode_frame(b"ping", 0x9))
                 continue
@@ -137,19 +158,13 @@ def bridge_websocket_to_tcp(client: socket.socket, upstream: socket.socket, rest
             if upstream in writable and not _flush(upstream, to_tcp):
                 return
             if client in readable:
-                try:
-                    chunk = client.recv(65536)
-                except BlockingIOError:
-                    chunk = None
+                chunk = _recv(client, 65536)
                 if chunk == b"":
                     return
                 if chunk:
                     buf.extend(chunk)
             if upstream in readable:
-                try:
-                    data = upstream.recv(32768)
-                except BlockingIOError:
-                    data = None
+                data = _recv(upstream, 32768)
                 if data == b"":
                     return
                 if data:
@@ -232,7 +247,10 @@ def bridge_tcp_to_websocket(local: socket.socket, ws: socket.socket, rest: bytes
                 writers.append(ws)
             if to_local:
                 writers.append(local)
-            readable, writable, _ = select.select(readers, writers, [], _WS_IDLE)
+            timeout = 0.05 if _ssl_pending(ws) else _WS_IDLE
+            readable, writable, _ = select.select(readers, writers, [], timeout)
+            if _ssl_pending(ws) and ws not in readable:
+                readable = list(readable) + [ws]
             if not readable and not writable:
                 to_ws.extend(encode_frame(b"ping", 0x9, mask=True))
                 continue
@@ -241,19 +259,13 @@ def bridge_tcp_to_websocket(local: socket.socket, ws: socket.socket, rest: bytes
             if local in writable and not _flush(local, to_local):
                 return
             if local in readable:
-                try:
-                    chunk = local.recv(32768)
-                except BlockingIOError:
-                    chunk = None
+                chunk = _recv(local, 32768)
                 if chunk == b"":
                     return
                 if chunk:
                     to_ws.extend(encode_frame(chunk, 0x2, mask=True))
             if ws in readable:
-                try:
-                    chunk = ws.recv(65536)
-                except BlockingIOError:
-                    chunk = None
+                chunk = _recv(ws, 65536)
                 if chunk == b"":
                     return
                 if chunk:

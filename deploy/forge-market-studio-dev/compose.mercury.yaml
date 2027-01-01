@@ -18,7 +18,9 @@ services:
       - ${FORGE_FLEET_ROOT:-/opt/forge-fleet}/fleet_server:/opt/fleet_server:ro
     command: ["python", "-m", "fleet_server.pg_relay_client"]
     healthcheck:
-      test: ["CMD-SHELL", "python -c \"import socket; s=socket.create_connection(('127.0.0.1',5432),2); s.close()\""]
+      # A TCP probe to :5432 opens a full Granite Postgres session through the
+      # relay and leaks idle backends. Check that the listener process is alive.
+      test: ["CMD", "python", "-c", "import os; os.kill(1, 0)"]
       interval: 10s
       timeout: 5s
       retries: 8
