@@ -253,8 +253,16 @@
     return hasCrit ? "critical" : "finding";
   }
 
-  /* Render ER / Table Relationship Flowchart for a DB's schema */
-  function renderTableFlowchart(schema) {
+  function fmtRows(n) {
+    n = Number(n) || 0;
+    if (n >= 1000000000) return (n / 1000000000).toFixed(1) + "B rows";
+    if (n >= 1000000)    return (n / 1000000).toFixed(1) + "M rows";
+    if (n >= 1000)       return (n / 1000).toFixed(1) + "k rows";
+    return n + " rows";
+  }
+
+  /* Render interactive ER / Table Relationship Flowchart for a DB's schema */
+  function renderTableFlowchart(schema, scopeMode) {
     var tables = (schema && schema.tables) || [];
     var fks    = (schema && schema.fks)    || [];
     if (!tables.length) {
@@ -264,7 +272,6 @@
     var byKey = {};
     tables.forEach(function (t) { byKey[t.schema + "." + t.table] = t; });
 
-    /* Pick tables to display in flowchart: all FK-connected tables (up to 32) + top tables by size */
     var degree = {};
     var fkFiltered = [];
     fks.forEach(function (e) {
@@ -275,21 +282,30 @@
       }
     });
 
-    var connectedKeys = Object.keys(degree).sort(function (a, b) {
-      return (degree[b] - degree[a]) || ((byKey[b].bytes || 0) - (byKey[a].bytes || 0));
-    });
-    var chosenKeys = connectedKeys.slice(0, 24);
-    /* If fewer than 12 connected tables, top up with largest tables */
-    if (chosenKeys.length < 12) {
-      tables.forEach(function (t) {
-        var k = t.schema + "." + t.table;
-        if (chosenKeys.length < 16 && chosenKeys.indexOf(k) < 0) chosenKeys.push(k);
+    var chosenKeys = [];
+    if (scopeMode === "findings") {
+      chosenKeys = tables
+        .filter(function (t) { return t.findings && t.findings.length; })
+        .slice(0, 24)
+        .map(function (t) { return t.schema + "." + t.table; });
+    } else if (scopeMode === "largest") {
+      chosenKeys = tables.slice(0, 18).map(function (t) { return t.schema + "." + t.table; });
+    } else {
+      /* default: connected hub tables */
+      var connectedKeys = Object.keys(degree).sort(function (a, b) {
+        return (degree[b] - degree[a]) || ((byKey[b].bytes || 0) - (byKey[a].bytes || 0));
       });
+      chosenKeys = connectedKeys.slice(0, 20);
+      if (chosenKeys.length < 12) {
+        tables.forEach(function (t) {
+          var k = t.schema + "." + t.table;
+          if (chosenKeys.length < 16 && chosenKeys.indexOf(k) < 0) chosenKeys.push(k);
+        });
+      }
     }
     var chosenSet = {};
     chosenKeys.forEach(function (k) { chosenSet[k] = true; });
 
-    /* Topological-ish layering: referenced targets (parents) on top, referencing children below */
     var inDeg = {}, outDeg = {};
     chosenKeys.forEach(function (k) { inDeg[k] = 0; outDeg[k] = 0; });
     var visibleEdges = fkFiltered.filter(function (e) { return chosenSet[e.from] && chosenSet[e.to]; });
@@ -298,7 +314,7 @@
       inDeg[e.to]    = (inDeg[e.to]    || 0) + 1;
     });
 
-    var tiers = [[], [], []]; /* 0: referenced masters, 1: bridge/hubs, 2: leaves/standalone */
+    var tiers = [[], [], []]; /* 0: referenced parents, 1: bridges/hubs, 2: children/leaves */
     chosenKeys.forEach(function (k) {
       if (inDeg[k] > 0 && outDeg[k] === 0) tiers[0].push(k);
       else if (inDeg[k] > 0 && outDeg[k] > 0) tiers[1].push(k);
@@ -306,11 +322,11 @@
     });
     var nonEmptyTiers = tiers.filter(function (t) { return t.length > 0; });
 
-    /* Layout constants — wrap each tier at max 6 per row */
-    var MAX_PER_ROW = 6, NODE_W = 164, NODE_H = 84, H_GAP = 18, V_GAP = 48, PAD = 16;
+    /* Wider ER cards with generous vertical spacing so edge labels are readable */
+    var MAX_PER_ROW = 5, NODE_W = 216, NODE_H = 112, H_GAP = 26, V_GAP = 64, PAD = 20;
     var positions = {};
     var curY = PAD;
-    var maxW = 540;
+    var maxW = 640;
     nonEmptyTiers.forEach(function (tier) {
       for (var start = 0; start < tier.length; start += MAX_PER_ROW) {
         var row = tier.slice(start, start + MAX_PER_ROW);
@@ -322,59 +338,94 @@
         curY += NODE_H + V_GAP;
       }
     });
-    var canvasH = Math.max(120, curY - V_GAP + PAD);
+    var canvasH = Math.max(150, curY - V_GAP + PAD);
 
-    /* SVG bezier FK edges */
-    var svgPaths = visibleEdges.map(function (e) {
+    /* SVG bezier FK edges + cardinality badges */
+    var svgParts = visibleEdges.map(function (e, idx) {
       var fp = positions[e.from], tp = positions[e.to];
       if (!fp || !tp) return "";
       var x1 = fp.x + NODE_W / 2, y1 = fp.y + (fp.y > tp.y ? 0 : NODE_H);
       var x2 = tp.x + NODE_W / 2, y2 = tp.y + (tp.y > fp.y ? 0 : NODE_H);
-      var midY = (y1 + y2) / 2;
-      return '<path d="M' + x1 + ',' + y1 + ' C' + x1 + ',' + midY + ' ' + x2 + ',' + midY + ' ' + x2 + ',' + y2 + '"'
-        + ' stroke="var(--bs-secondary-color)" stroke-opacity="0.55" stroke-width="1.4" fill="none"/>'
-        + '<circle cx="' + x2 + '" cy="' + y2 + '" r="3" fill="var(--bs-primary)"/>';
+      var midX = Math.round((x1 + x2) / 2);
+      var midY = Math.round((y1 + y2) / 2);
+      var card = e.card || "1:N";
+      var colMap = (e.from_cols && e.from_cols.length)
+        ? e.from_cols.join(",") + " → " + (e.to_cols || []).join(",")
+        : e.name;
+      var cardColor = card === "1:1" ? "#0d6efd" : card === "M:N" ? "#6f42c1" : "#6c757d";
+      return '<g class="fleet-er-edge" data-from="' + esc(e.from) + '" data-to="' + esc(e.to) + '">'
+        + '<path d="M' + x1 + ',' + y1 + ' C' + x1 + ',' + midY + ' ' + x2 + ',' + midY + ' ' + x2 + ',' + y2 + '"'
+        + ' stroke="' + cardColor + '" stroke-opacity="0.45" stroke-width="1.5" fill="none">'
+        + '<title>' + esc(e.from + " → " + e.to + " (" + card + ") " + colMap) + '</title></path>'
+        + '<circle cx="' + x2 + '" cy="' + y2 + '" r="3.2" fill="' + cardColor + '" opacity="0.7"/>'
+        + '<rect x="' + (midX - 15) + '" y="' + (midY - 9) + '" width="30" height="17" rx="4" fill="var(--bs-body-bg)" stroke="' + cardColor + '" stroke-width="1" opacity="0.85"/>'
+        + '<text x="' + midX + '" y="' + (midY + 3) + '" text-anchor="middle" font-size="9.5" font-weight="700" fill="' + cardColor + '">' + esc(card) + '</text>'
+        + '</g>';
     }).join("");
 
-    /* Table nodes */
+    /* ER table cards */
     var nodesHtml = chosenKeys.map(function (k) {
       var t = byKey[k];
       var pos = positions[k];
       if (!t || !pos) return "";
       var rag = tableRag(t);
       var fCount = (t.findings || []).length;
-      var colCount = (t.cols || []).length;
-      var subParts = [fmtBytes(t.bytes), colCount + " cols"];
-      if (t.partitions) subParts.push(t.partitions + " parts");
-      var foot;
-      if (fCount) {
-        var worst = worstFindingLevel(t.findings);
-        foot = levelBadge(worst) + ' <span class="small ms-1">' + fCount + " finding" + (fCount !== 1 ? "s" : "") + "</span>";
-      } else {
-        foot = '<span class="fleet-db-status fleet-db-status--pass">ok</span>';
+      var pkCols = t.pk || [];
+      var fkCols = (t.fk_cols || []).filter(function (c) { return pkCols.indexOf(c) < 0; });
+      var keyLines = [];
+      if (pkCols.length) {
+        keyLines.push('<span class="badge text-bg-warning text-dark me-1" style="font-size:0.62rem">PK</span><span class="fleet-mono">' + esc(pkCols.slice(0, 2).join(", ")) + (pkCols.length > 2 ? "…" : "") + '</span>');
       }
+      if (fkCols.length) {
+        keyLines.push('<span class="badge text-bg-info text-dark me-1" style="font-size:0.62rem">FK</span><span class="fleet-mono">' + esc(fkCols.slice(0, 2).join(", ")) + (fkCols.length > 2 ? " +" + (fkCols.length - 2) : "") + '</span>');
+      }
+      var keysHtml = keyLines.length
+        ? '<div class="small text-truncate mt-1" style="font-size:0.68rem;line-height:1.35">' + keyLines.join('<br>') + '</div>'
+        : '<div class="small text-body-secondary mt-1" style="font-size:0.68rem">' + (t.cols || []).length + ' cols · no keys</div>';
+
+      var badgeHtml = fCount
+        ? levelBadge(worstFindingLevel(t.findings)) + '<span class="small ms-1">' + fCount + '</span>'
+        : '<span class="fleet-db-status fleet-db-status--pass">ok</span>';
+
       var schemaPrefix = t.schema !== "public" ? esc(t.schema) + "." : "";
-      return '<button type="button" class="fleet-db-schema-node fleet-db-schema-node--' + rag + '"'
+      var statsText = fmtRows(t.live_estimate) + " · " + fmtBytes(t.bytes) + (t.partitions ? " · " + t.partitions + "p" : "");
+
+      return '<button type="button" class="fleet-db-schema-node fleet-db-schema-node--' + rag + ' fleet-er-node"'
         + ' data-schema-table="' + esc(k) + '"'
-        + ' style="left:' + pos.x + 'px;top:' + pos.y + 'px;width:' + NODE_W + 'px;min-height:' + NODE_H + 'px"'
+        + ' style="left:' + pos.x + 'px;top:' + pos.y + 'px;width:' + NODE_W + 'px;min-height:' + NODE_H + 'px;transition:opacity 0.12s,box-shadow 0.12s"'
         + ' title="' + esc(k) + ' — click for findings, columns & FKs">'
-        + '<div class="fleet-db-schema-node__label">' + schemaPrefix + esc(t.table) + "</div>"
-        + '<div class="fleet-db-schema-node__sub">' + esc(subParts.join(" · ")) + "</div>"
-        + '<div class="fleet-db-schema-node__foot">' + foot + "</div>"
-        + "</button>";
+        + '<div class="d-flex align-items-center justify-content-between gap-1 w-100">'
+        +   '<span class="fleet-db-schema-node__label text-truncate" style="word-break:normal;max-width:140px">' + schemaPrefix + esc(t.table) + '</span>'
+        +   '<span class="flex-shrink-0">' + badgeHtml + '</span>'
+        + '</div>'
+        + '<div class="fleet-db-schema-node__sub text-truncate">' + esc(statsText) + '</div>'
+        + keysHtml
+        + '</button>';
     }).join("");
 
     var caption = "Showing " + chosenKeys.length + " of " + tables.length + " tables"
-      + (visibleEdges.length ? " · " + visibleEdges.length + " FK relationships" : " · no FK constraints exported")
-      + " — click any table node for findings, columns & relationships.";
+      + (visibleEdges.length ? " · " + visibleEdges.length + " FK links (hover a table to highlight its links, click for details)" : " · no FK links in this subset");
 
-    return '<div class="overflow-auto pb-2 border rounded p-2 bg-body-tertiary">'
-      + '<div class="fleet-db-schema-canvas" style="width:' + maxW + 'px;height:' + canvasH + 'px">'
+    return '<div class="d-flex flex-wrap align-items-center gap-2 mb-2">'
+      + '<div class="btn-group btn-group-sm" id="fleet-db-er-scope" role="group">'
+      + '<button type="button" class="btn ' + (scopeMode === "connected" || !scopeMode ? "btn-secondary active" : "btn-outline-secondary") + '" data-er-scope="connected">Connected</button>'
+      + '<button type="button" class="btn ' + (scopeMode === "largest" ? "btn-secondary active" : "btn-outline-secondary") + '" data-er-scope="largest">Largest</button>'
+      + '<button type="button" class="btn ' + (scopeMode === "findings" ? "btn-secondary active" : "btn-outline-secondary") + '" data-er-scope="findings">With findings</button>'
+      + '</div>'
+      + '<div class="btn-group btn-group-sm ms-auto" id="fleet-db-er-zoom" role="group">'
+      + '<button type="button" class="btn btn-outline-secondary" data-er-zoom="-0.15" title="Zoom out">−</button>'
+      + '<button type="button" class="btn btn-outline-secondary" data-er-zoom="reset" id="fleet-db-er-zoom-lbl">100%</button>'
+      + '<button type="button" class="btn btn-outline-secondary" data-er-zoom="0.15" title="Zoom in">+</button>'
+      + '</div>'
+      + '<span class="small text-body-secondary ms-2"><span class="badge text-bg-light border">1:1</span> <span class="badge text-bg-light border">1:N</span> <span class="badge text-bg-light border">M:N</span></span>'
+      + '</div>'
+      + '<div class="overflow-auto pb-2 border rounded p-2 bg-body-tertiary" id="fleet-db-er-viewport" style="max-height:520px">'
+      + '<div class="fleet-db-schema-canvas" id="fleet-db-er-canvas" style="width:' + maxW + 'px;height:' + canvasH + 'px;transform-origin:top left">'
       + '<svg style="position:absolute;top:0;left:0;width:' + maxW + 'px;height:' + canvasH + 'px;pointer-events:none;overflow:visible" aria-hidden="true">'
-      + svgPaths + "</svg>"
+      + svgParts + '</svg>'
       + nodesHtml
-      + "</div></div>"
-      + '<div class="small text-body-secondary mt-1 mb-3">' + esc(caption) + "</div>";
+      + '</div></div>'
+      + '<div class="small text-body-secondary mt-1 mb-3">' + esc(caption) + '</div>';
   }
 
   /* Render kit-style searchable table list with byte bars & finding counters */
@@ -469,23 +520,30 @@
       html += '<h6 class="small fw-semibold text-uppercase text-body-secondary mb-2">Relationships (' + (outFks.length + inFks.length) + ")</h6>";
       html += '<ul class="list-unstyled small mb-3">';
       outFks.forEach(function (e) {
-        html += '<li><span class="badge text-bg-light border me-1">→ FK</span> <code>' + esc(e.to) + '</code> <span class="text-body-secondary">(' + esc(e.name) + ")</span></li>";
+        var cols = (e.from_cols && e.from_cols.length) ? " <code>" + esc(e.from_cols.join(",")) + " → " + esc((e.to_cols || []).join(",")) + "</code>" : "";
+        html += '<li><span class="badge text-bg-light border me-1">' + esc(e.card || "1:N") + '</span> → <code>' + esc(e.to) + '</code>' + cols + ' <span class="text-body-secondary">(' + esc(e.name) + ")</span></li>";
       });
       inFks.forEach(function (e) {
-        html += '<li><span class="badge text-bg-light border me-1">← ref</span> <code>' + esc(e.from) + '</code> <span class="text-body-secondary">(' + esc(e.name) + ")</span></li>";
+        var cols = (e.from_cols && e.from_cols.length) ? " <code>" + esc(e.from_cols.join(",")) + " → " + esc((e.to_cols || []).join(",")) + "</code>" : "";
+        html += '<li><span class="badge text-bg-light border me-1">' + esc(e.card || "1:N") + '</span> ← <code>' + esc(e.from) + '</code>' + cols + ' <span class="text-body-secondary">(' + esc(e.name) + ")</span></li>";
       });
       html += "</ul>";
     }
 
     /* Columns */
+    var pkSet = {}; (t.pk || []).forEach(function (c) { pkSet[c] = true; });
+    var fkSet = {}; (t.fk_cols || []).forEach(function (c) { fkSet[c] = true; });
     html += '<h6 class="small fw-semibold text-uppercase text-body-secondary mb-2">Columns (' + (t.cols || []).length + ")</h6>";
     if (t.cols && t.cols.length) {
       html += '<div class="table-responsive" style="max-height:240px"><table class="table table-sm mb-0 small">'
         + '<thead class="table-light"><tr><th>Column</th><th>Type</th></tr></thead><tbody>'
         + t.cols.map(function (c) {
             var isTextClock = c.t === "text" && c.n.endsWith("_at");
+            var kBadges = (pkSet[c.n] ? ' <span class="badge text-bg-warning text-dark">PK</span>' : "")
+              + (fkSet[c.n] ? ' <span class="badge text-bg-info text-dark">FK</span>' : "")
+              + (isTextClock ? ' <span class="badge text-bg-warning">text *_at</span>' : "");
             return '<tr' + (isTextClock ? ' class="table-warning"' : "") + '>'
-              + '<td class="fleet-mono">' + esc(c.n) + (isTextClock ? ' <span class="badge text-bg-warning">text *_at</span>' : "") + "</td>"
+              + '<td class="fleet-mono">' + esc(c.n) + kBadges + "</td>"
               + '<td class="fleet-mono text-body-secondary">' + esc(c.t) + "</td></tr>";
           }).join("")
         + "</tbody></table></div>";
@@ -582,7 +640,7 @@
     /* For database subjects: show Table Relationship Flowchart + Searchable Table List first */
     if (isDb) {
       html += '<h4 class="small fw-semibold text-body-secondary text-uppercase mb-2" style="letter-spacing:.05em;font-size:.7rem">Table schema &amp; relationships flowchart</h4>';
-      html += renderTableFlowchart(schema);
+      html += '<div id="fleet-db-er-container">' + renderTableFlowchart(schema, "connected") + "</div>";
 
       html += '<div class="d-flex flex-wrap align-items-center gap-2 mt-3 mb-2">'
         + '<h4 class="small fw-semibold text-body-secondary text-uppercase mb-0 me-auto" style="letter-spacing:.05em;font-size:.7rem">Tables' + (schema ? " (" + schema.table_count + ")" : "") + "</h4>"
@@ -611,6 +669,75 @@
       });
     }
     bindTableClicks(detail);
+
+    /* Wire ER flowchart interactive zoom, scope switcher, and hover-focus highlight */
+    function wireErFlowchart() {
+      var container = el("fleet-db-er-container");
+      if (!container) return;
+      var zoom = 1;
+      var canvas = el("fleet-db-er-canvas");
+      var zoomLbl = el("fleet-db-er-zoom-lbl");
+
+      var zoomBar = el("fleet-db-er-zoom");
+      if (zoomBar && canvas) {
+        zoomBar.querySelectorAll("[data-er-zoom]").forEach(function (btn) {
+          btn.addEventListener("click", function () {
+            var v = btn.dataset.erZoom;
+            if (v === "reset") zoom = 1;
+            else zoom = Math.min(1.6, Math.max(0.5, zoom + parseFloat(v)));
+            canvas.style.transform = "scale(" + zoom.toFixed(2) + ")";
+            if (zoomLbl) zoomLbl.textContent = Math.round(zoom * 100) + "%";
+          });
+        });
+      }
+
+      var scopeBar = el("fleet-db-er-scope");
+      if (scopeBar) {
+        scopeBar.querySelectorAll("[data-er-scope]").forEach(function (btn) {
+          btn.addEventListener("click", function () {
+            container.innerHTML = renderTableFlowchart(schema, btn.dataset.erScope);
+            bindTableClicks(container);
+            wireErFlowchart();
+          });
+        });
+      }
+
+      /* Hover-highlight: dim unrelated nodes & edges, light up direct neighbors */
+      var nodes = container.querySelectorAll(".fleet-er-node");
+      var edges = container.querySelectorAll(".fleet-er-edge");
+      function clearHighlight() {
+        nodes.forEach(function (n) { n.style.opacity = ""; });
+        edges.forEach(function (e) {
+          e.style.opacity = "";
+          var p = e.querySelector("path");
+          if (p) { p.setAttribute("stroke-width", "1.5"); p.setAttribute("stroke-opacity", "0.45"); }
+        });
+      }
+      nodes.forEach(function (node) {
+        node.addEventListener("mouseenter", function () {
+          var key = node.dataset.schemaTable;
+          var neighbors = {};
+          neighbors[key] = true;
+          edges.forEach(function (e) {
+            var hit = (e.dataset.from === key || e.dataset.to === key);
+            if (hit) {
+              neighbors[e.dataset.from] = true;
+              neighbors[e.dataset.to]   = true;
+              e.style.opacity = "1";
+              var p = e.querySelector("path");
+              if (p) { p.setAttribute("stroke-width", "2.4"); p.setAttribute("stroke-opacity", "0.95"); }
+            } else {
+              e.style.opacity = "0.08";
+            }
+          });
+          nodes.forEach(function (n) {
+            n.style.opacity = neighbors[n.dataset.schemaTable] ? "1" : "0.25";
+          });
+        });
+        node.addEventListener("mouseleave", clearHighlight);
+      });
+    }
+    wireErFlowchart();
 
     /* Wire table search & filter chips */
     var searchInput = el("fleet-db-schema-table-search");

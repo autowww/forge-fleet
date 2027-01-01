@@ -61,6 +61,36 @@ CATALOG_SQL = {
         WHERE con.contype = 'f'
         ORDER BY con.oid
     """,
+    "keys": """
+        SELECT n.nspname, c.relname, con.contype, con.conname,
+               COALESCE((
+                 SELECT string_agg(a.attname, ',' ORDER BY u.ord)
+                 FROM unnest(con.conkey) WITH ORDINALITY AS u(attnum, ord)
+                 JOIN pg_attribute a ON a.attrelid = con.conrelid AND a.attnum = u.attnum
+               ), '')
+        FROM pg_constraint con
+        JOIN pg_class c ON c.oid = con.conrelid
+        JOIN pg_namespace n ON n.oid = c.relnamespace
+        WHERE n.nspname NOT IN ('pg_catalog', 'information_schema')
+          AND con.contype IN ('p', 'u')
+        ORDER BY 1, 2, con.contype, con.conname
+    """,
+    "fk_named": """
+        SELECT con.oid,
+               COALESCE((
+                 SELECT string_agg(a.attname, ',' ORDER BY u.ord)
+                 FROM unnest(con.conkey) WITH ORDINALITY AS u(attnum, ord)
+                 JOIN pg_attribute a ON a.attrelid = con.conrelid AND a.attnum = u.attnum
+               ), ''),
+               COALESCE((
+                 SELECT string_agg(a.attname, ',' ORDER BY u.ord)
+                 FROM unnest(con.confkey) WITH ORDINALITY AS u(attnum, ord)
+                 JOIN pg_attribute a ON a.attrelid = con.confrelid AND a.attnum = u.attnum
+               ), '')
+        FROM pg_constraint con
+        WHERE con.contype = 'f'
+        ORDER BY con.oid
+    """,
 }
 
 
@@ -236,6 +266,34 @@ def collect_catalog(target: dict[str, Any], query: QueryFn | None = None) -> dic
                 "confkey": row[7],
             }
         )
+    keys = []
+    try:
+        for row in runner(CATALOG_SQL["keys"]):
+            if len(row) >= 5:
+                keys.append({
+                    "schema": row[0],
+                    "table": row[1],
+                    "type": "PK" if row[2] == "p" else "UK",
+                    "name": row[3],
+                    "cols": [c for c in (row[4] or "").split(",") if c],
+                })
+    except Exception:
+        keys = []
+    fk_col_names: dict[int, tuple[list[str], list[str]]] = {}
+    try:
+        for row in runner(CATALOG_SQL["fk_named"]):
+            if len(row) >= 3:
+                fk_col_names[int(row[0])] = (
+                    [c for c in (row[1] or "").split(",") if c],
+                    [c for c in (row[2] or "").split(",") if c],
+                )
+    except Exception:
+        fk_col_names = {}
+    for fk in fks:
+        pair = fk_col_names.get(int(fk["oid"]))
+        if pair:
+            fk["cols"] = pair[0]
+            fk["foreign_cols"] = pair[1]
     snapshot = {
         "engine": "pg16",
         "server_version_num": version_num,
@@ -244,6 +302,7 @@ def collect_catalog(target: dict[str, Any], query: QueryFn | None = None) -> dic
         "children": children,
         "columns": columns,
         "fks": fks,
+        "keys": keys,
         "target": public_target(target),
     }
     snapshot["observations"] = observations_from_catalog(snapshot)

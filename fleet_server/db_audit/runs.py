@@ -62,7 +62,28 @@ def _build_schema_summary(snapshot: dict[str, Any]) -> dict[str, Any]:
             {"n": str(col.get("name") or ""), "t": str(col.get("type") or "")}
         )
 
-    # Build table list with rolled-up bytes and per-table rule findings
+    pk_by_table: dict[tuple[str, str], list[str]] = {}
+    uk_by_table: dict[tuple[str, str], list[list[str]]] = {}
+    for k in snapshot.get("keys") or []:
+        tkey = (k.get("schema", ""), k.get("table", ""))
+        kcols = list(k.get("cols") or [])
+        if not kcols:
+            continue
+        if k.get("type") == "PK":
+            pk_by_table[tkey] = kcols
+        else:
+            uk_by_table.setdefault(tkey, []).append(kcols)
+
+    fk_cols_by_table: dict[tuple[str, str], set[str]] = {}
+    outbound_fk_count: dict[str, int] = {}
+    for fk in fks:
+        tkey = (fk.get("schema", ""), fk.get("table", ""))
+        frm = f"{tkey[0]}.{tkey[1]}"
+        outbound_fk_count[frm] = outbound_fk_count.get(frm, 0) + 1
+        for c in fk.get("cols") or []:
+            fk_cols_by_table.setdefault(tkey, set()).add(c)
+
+    # Build table list with rolled-up bytes, keys, and per-table rule findings
     tables: list[dict[str, Any]] = []
     for p in parents:
         key = (p.get("schema", ""), p.get("table", ""))
@@ -89,6 +110,9 @@ def _build_schema_summary(snapshot: dict[str, Any]) -> dict[str, Any]:
                 "bytes": rolled,
                 "live_estimate": live,
                 "partitions": child_counts.get(key, 0),
+                "pk": pk_by_table.get(key, []),
+                "uks": uk_by_table.get(key, []),
+                "fk_cols": sorted(fk_cols_by_table.get(key, set())),
                 "cols": tcols,
                 "findings": tfindings,
             }
@@ -102,18 +126,41 @@ def _build_schema_summary(snapshot: dict[str, Any]) -> dict[str, Any]:
         for t in tables[:10]:
             t["findings"].append({"rule": "CAT-006", "level": "P3", "reason": f"Top-10 largest table ({top10_bp / 100:.1f}% cluster share)"})
 
-    # Deduplicate FK edges
+    # Deduplicate FK edges and infer cardinality (1:1, 1:N, M:N)
     seen_fk: set[tuple[str, str, str]] = set()
-    fk_edges: list[dict[str, str]] = []
+    fk_edges: list[dict[str, Any]] = []
     for fk in fks:
-        frm = f"{fk.get('schema', '')}.{fk.get('table', '')}"
+        tkey = (fk.get("schema", ""), fk.get("table", ""))
+        frm = f"{tkey[0]}.{tkey[1]}"
         to = f"{fk.get('foreign_schema', '')}.{fk.get('foreign_table', '')}"
         name = str(fk.get("name") or "")
         sig = (frm, to, name)
         if sig in seen_fk:
             continue
         seen_fk.add(sig)
-        fk_edges.append({"from": frm, "to": to, "name": name})
+        fcols = list(fk.get("cols") or [])
+        tcols_ref = list(fk.get("foreign_cols") or [])
+        src_pk = pk_by_table.get(tkey, [])
+        src_uks = uk_by_table.get(tkey, [])
+        fset = set(fcols)
+        # Cardinality heuristic:
+        # 1:1 if FK columns exactly match PK or a UK on the referencing table
+        # M:N if referencing table is a bridge table (≥2 outbound FKs and PK is subset of FK cols)
+        # 1:N otherwise (parent 1 → N child)
+        if fset and (fset == set(src_pk) or any(fset == set(u) for u in src_uks)):
+            card = "1:1"
+        elif outbound_fk_count.get(frm, 0) >= 2 and src_pk and set(src_pk).issubset(fk_cols_by_table.get(tkey, set())):
+            card = "M:N"
+        else:
+            card = "1:N"
+        fk_edges.append({
+            "from": frm,
+            "to": to,
+            "name": name,
+            "from_cols": fcols,
+            "to_cols": tcols_ref,
+            "card": card,
+        })
 
     return {
         "tables": tables,
