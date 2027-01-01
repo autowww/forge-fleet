@@ -5,7 +5,7 @@
   var E = window.FleetConsoleEvidence;
   var V = window.FleetConsoleViews;
   var O = window.FleetConsoleOps;
-  var PAGES = ["overview", "nodes", "services", "containers", "jobs", "topology", "capacity", "operations", "benchmarks"];
+  var PAGES = ["overview", "nodes", "services", "containers", "jobs", "topology", "capacity", "operations", "benchmarks", "db-audits"];
   var LEGACY = {
     overview: "fleet-tab-overview-btn",
     jobs: "fleet-tab-jobs-btn",
@@ -16,6 +16,7 @@
     topology: "fleet-tab-graph-btn",
     operations: "fleet-tab-apps-btn",
     nodes: "fleet-tab-overview-btn",
+    "db-audits": "fleet-tab-db-audits-btn",
   };
   var state = {
     page: "overview",
@@ -108,6 +109,7 @@
     }
     if (page === "operations" && state.viewMode === "Catalog") showIds.push("fleet-tab-apps");
     if (page === "services" || page === "operations" || page === "nodes") showIds.push("fleet-tab-cluster");
+    if (page === "db-audits") showIds.push("fleet-tab-db-audits");
     showIds.forEach(function (id) {
       var pane = $(id);
       if (pane) pane.classList.add("fleet-console-legacy-show");
@@ -152,6 +154,7 @@
     else if (state.page === "jobs") html = O.jobsIntro(state);
     else if (state.page === "capacity") html = O.capacityIntro(state);
     else if (state.page === "benchmarks") html = '<p class="small text-body-secondary">Performance Intelligence studio. Runs stay on this Benchmarks view.</p>';
+    else if (state.page === "db-audits") html = "";
     panel.innerHTML = html;
     placeLegacy();
     showLegacy(LEGACY[state.page] || "fleet-tab-overview-btn");
