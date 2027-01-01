@@ -1,0 +1,32 @@
+# Yahoo and TradingView GET plugins on Mercury. No Postgres.
+name: ${FORGE_MARKET_PLUGIN_COMPOSE_PROJECT:-forge-market-bar-plugins}
+
+services:
+  market-bars-yahoo:
+    build:
+      context: ${FORGE_MARKET_ROOT:-../../../forge-market}
+      dockerfile: plugins/yahoo/Dockerfile
+    image: ${FORGE_MARKET_YAHOO_PLUGIN_IMAGE:-forge-market-bars-yahoo:local}
+    container_name: ${FORGE_MARKET_YAHOO_PLUGIN_CONTAINER:-forge-market-bars-yahoo}
+    restart: unless-stopped
+    environment:
+      FORGE_MARKET_PLUGIN_TOKEN: ${FORGE_MARKET_PLUGIN_TOKEN:-}
+      FORGE_MARKET_PLUGIN_PORT: "9811"
+    ports:
+      - "${FORGE_MARKET_YAHOO_PLUGIN_HOST_PORT:-19811}:9811"
+
+  market-bars-tradingview:
+    build:
+      context: ${FORGE_MARKET_ROOT:-../../../forge-market}
+      dockerfile: plugins/tradingview/Dockerfile
+    image: ${FORGE_MARKET_TV_PLUGIN_IMAGE:-forge-market-bars-tradingview:local}
+    container_name: ${FORGE_MARKET_TV_PLUGIN_CONTAINER:-forge-market-bars-tradingview}
+    restart: unless-stopped
+    environment:
+      FORGE_MARKET_PLUGIN_TOKEN: ${FORGE_MARKET_PLUGIN_TOKEN:-}
+      FORGE_MARKET_PLUGIN_PORT: "9812"
+      FORGE_MARKET_TV_SESSION_FILE: /run/secrets/tv-session.json
+    volumes:
+      - ${FORGE_MARKET_TV_SESSION_FILE:-./tv-session.json}:/run/secrets/tv-session.json:ro
+    ports:
+      - "${FORGE_MARKET_TV_PLUGIN_HOST_PORT:-19812}:9812"

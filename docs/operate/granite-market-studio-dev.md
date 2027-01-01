@@ -1,58 +1,99 @@
-# Market Studio DEV stack on Granite
+# Market Studio DEV stack on Mercury
 
-Second compose stack for delivery-pipeline DEV/PROD split.
+DEV Market Studio (UI + API) runs on **Mercury**. Granite keeps PROD and the DEV Postgres subset.
 
 **Generic provisioning:** use Fleet `POST /v1/environments` or Lenses **Publish → Environments** — see [environments.md](environments.md).
 
 ## Layout
 
-| Item | PROD | DEV |
-|------|------|-----|
+| Item | PROD (Granite) | DEV |
+|------|----------------|-----|
+| App host | Granite | Mercury |
 | Compose project | `forge-market-studio` | `forge-market-studio-dev` |
 | App port | 19792 | 19793 |
-| Postgres port | 15432 | 15433 |
+| Postgres host | Granite | Granite |
+| Postgres port | 15432 | 15433 (loopback only) |
 | Gateway slug | `market-studio` | `market-studio-dev` |
-| Volumes | `forge_market_studio_*` | `forge_market_studio_dev_*` |
+| Gateway host | `granite.forgedc.net` | `mercury.forgedc.net` |
+| Volumes | `forge_market_studio_*` | appdata on Mercury; pgdata on Granite |
 
-## Register DEV gateway
+Mercury reaches Granite DEV Postgres through the Fleet WebSocket relay `wss://granite.forgedc.net/pg-relay`. Postgres stays bound to Granite loopback.
+
+## Postgres relay
+
+On Granite Fleet:
 
 ```bash
-./scripts/register-market-studio-dev-gateway.sh
+curl -fsS -X POST "$FORGE_FLEET_BASE_URL/v1/admin/forge-market-dev-pg-relay" \
+  -H "Authorization: Bearer $FORGE_FLEET_BEARER_TOKEN" \
+  -H "Content-Type: application/json" \
+  -d '{"action":"start"}'
 ```
 
-Requires `FORGE_FLEET_BASE_URL` and `FORGE_FLEET_BEARER_TOKEN`.
+`{"action":"rotate_secret"}` returns the relay secret once. Put that value in Mercury `FORGE_PG_RELAY_SECRET`. Status never echoes the secret.
+
+## Register DEV gateway on Mercury
+
+```bash
+FORGE_FLEET_BASE_URL=https://mercury.forgedc.net \
+  ./scripts/register-market-studio-dev-gateway.sh
+```
+
+Requires the Mercury Fleet bearer.
+
+## DEV subset
+
+On Granite Fleet, after DEV schema matches PROD:
+
+```bash
+curl -fsS -X POST "$FORGE_FLEET_BASE_URL/v1/admin/forge-market-dev-subset" \
+  -H "Authorization: Bearer $FORGE_FLEET_BEARER_TOKEN" \
+  -H "Content-Type: application/json" \
+  -d '{}'
+```
+
+The copy keeps the semiconductors watchlist (including nested `eco-*` and demand lists), two years of time-series, and `studio_market_users` token rows.
 
 ## DEV rollout
 
+POST Mercury Fleet ` /v1/admin/forge-market-studio-rollout` with `{"forge_market_env":"dev","forge_market_skip_backup":"1"}`. Mercury uses `compose.mercury.yaml` (UI+API + pg-relay sidecar, no local Postgres).
+
+## Pre-deploy smoke
+
+From the laptop, after DEV is healthy:
+
 ```bash
-FORGE_MARKET_ENV=dev ./scripts/rollout-forge-market-studio.sh
+./scripts/run-predeploy-smoke.sh
 ```
+
+The suite walks Studio routes in read-only mode and writes `~/.local/state/forge-market/predeploy-smoke.json`. Granite PROD promote fails until that stamp is fresh.
+
+## Retire the Granite DEV app
+
+After Mercury DEV `/health` returns `forge-market-studio`:
+
+```bash
+curl -fsS -X POST "$FORGE_FLEET_BASE_URL/v1/admin/forge-market-dev-retire-app" \
+  -H "Authorization: Bearer $FORGE_FLEET_BEARER_TOKEN" \
+  -H "Content-Type: application/json" \
+  -d '{"mercury_health_url":"https://mercury.forgedc.net/v1/app-gateways/market-studio-dev/health"}'
+```
+
+This stops `forge-market-app-dev` only. Granite DEV Postgres and the relay stay up.
 
 ## Digest promotion (no rebuild)
 
-```bash
-curl -fsS -X POST "$FORGE_FLEET_BASE_URL/v1/admin/forge-market-studio-rollout" \
-  -H "Authorization: Bearer $FORGE_FLEET_BEARER_TOKEN" \
-  -H "Content-Type: application/json" \
-  -d '{"forge_market_env":"prod","forge_market_skip_build":true,"forge_market_app_image":"forge-market-app@sha256:..."}'
-```
+PROD promotion still uses Granite Fleet after the DEV smoke stamp is fresh.
 
 ## App deployment status
 
 ```bash
-curl -fsS "$FORGE_FLEET_BASE_URL/v1/admin/app-deployments/market-studio-dev" \
-  -H "Authorization: Bearer $FORGE_FLEET_BEARER_TOKEN"
+curl -fsS "https://mercury.forgedc.net/v1/admin/app-deployments/market-studio-dev" \
+  -H "Authorization: Bearer $FORGE_MERCURY_FLEET_BEARER_TOKEN"
 ```
 
 ## Rollout concurrency (per environment)
 
 Fleet serializes mutating rollouts **per `container_service_id`** (`market-studio` vs `market-studio-dev`), not per host.
 
-- A second rollout to the **same** environment while one is active returns **HTTP 409** `rollout_in_progress` from `POST /v1/flows/submit` (infra flows) or `POST /v1/admin/forge-market-studio-rollout`.
-- Rollouts to **different** environments on the same host may run in parallel (separate compose dirs, ports, volumes).
-- Poll progress: `GET /v1/managed-services/market-studio-dev/maintenance-status` and `…/rollout-log`.
-- Lenses Studio (Delivery pipeline, Infra flows) surfaces 409 with a link to the active Fleet job when `job_id` is returned.
-
 See also [granite-market-studio-cutover.md](granite-market-studio-cutover.md).
-
-If Fleet shows `FORGE_MARKET_DOCKERFILE is missing`, the compose `.env` was copied from `.env.example` without a rollout. Run `POST /v1/admin/forge-market-studio-rollout` (prod and/or `forge_market_env: dev`). The script writes the absolute Dockerfile path and starts the stack. Compose also falls back to `forge-market/Dockerfile` when the variable is empty so `docker compose ps` still works.

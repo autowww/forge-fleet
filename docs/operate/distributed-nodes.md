@@ -26,8 +26,15 @@ Operator laptop
 Granite (public Fleet host)
   ├── Fleet API (:18766 behind Caddy/Cloudflare)
   ├── remote-peers.json             optional reverse registrations
-  ├── /v1/app-gateways/market-studio[/ -dev]  → loopback market-app
-  └── Postgres (forge_market)       all market/broker/wiki DB rows
+  ├── /v1/app-gateways/market-studio  → loopback PROD market-app
+  ├── /pg-relay                       → DEV Postgres on 127.0.0.1:15433
+  └── Postgres (forge_market)       PROD rows + DEV subset
+
+Mercury (public Fleet host)
+  ├── /v1/app-gateways/market-studio-dev → DEV UI+API
+  ├── /v1/app-gateways/market-bars-yahoo → Yahoo GET plugin
+  ├── /v1/app-gateways/market-bars-tradingview → TradingView GET plugin
+  └── pg-relay client                 → Granite /pg-relay
 ```
 
 Trust boundary for Granite mutations: [Granite operator boundary](../design/granite-operator-boundary.md) — deploy, migrate, rollout, and cutover via Fleet HTTP; no routine SSH.

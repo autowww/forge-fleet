@@ -25,8 +25,8 @@ POST /v1/admin/forge-market-studio-rollout
 
 | env_id | app | postgres |
 |--------|-----|----------|
-| prod | 19792 | 15432 |
-| dev | 19793 | 15433 |
+| prod | 19792 on Granite | 15432 on Granite |
+| dev | 19793 on Mercury | 15433 on Granite loopback |
 | clean | 19794 | 15434 |
 
 Unknown env_ids must use `environments.allocate_ports()` — never `prod + 1` (collides with dev).

@@ -73,6 +73,11 @@ Feature docs (details beyond this table): [CONTAINER-TEMPLATES.md](../build-201/
 | POST | `/v1/admin/forge-market-studio-rollout` | bearer | Queue Forge Market Studio rollout (schema migrate gate, backup verify). |
 | GET | `/v1/admin/forge-market-studio-rollout-log` | bearer | Tail Market Studio rollout log. |
 | GET | `/v1/admin/forge-market-studio-rollout-contract` | bearer | Rollout contract JSON (steps, env, paths). |
+| GET | `/pg-relay` | relay secret | WebSocket bridge from Mercury DEV to Granite loopback Postgres `:15433`. Requires `Authorization: Bearer <relay secret>`. |
+| GET | `/v1/admin/forge-market-dev-pg-relay` | bearer | DEV Postgres relay status. Never returns the shared secret. |
+| POST | `/v1/admin/forge-market-dev-pg-relay` | bearer | `{"action":"start"|"stop"|"probe"|"rotate_secret"}`. `rotate_secret` returns the new secret once. |
+| POST | `/v1/admin/forge-market-dev-subset` | bearer | Copy semiconductors + 2-year prod rows into Granite DEV Postgres and migrate to schema head. |
+| POST | `/v1/admin/forge-market-dev-retire-app` | bearer | Stop Granite `forge-market-app-dev` after Mercury DEV is healthy. Leaves DEV Postgres running. |
 | GET | `/v1/admin/forge-market-env` | bearer | Allowlisted keys in the Fleet user's `forge-market-granite.env`: set or not, an 8-character sha256 fingerprint, and the value for non-secret keys. Never returns the broker token or the cold data token. |
 | POST | `/v1/admin/forge-market-env` | bearer | `{"set": {KEY: value}, "unset": [KEY]}` for `FORGE_ECOSYSTEM_BROKER_URL` (https only), `FORGE_ECOSYSTEM_BROKER_TOKEN` (`fme_…`), `FORGE_ECOSYSTEM_SOURCE` (`auto`/`broker`/`git`), `FORGE_COLD_BASE_URL` (https only), `FORGE_COLD_SPACE_ID`, `FORGE_COLD_DATA_TOKEN`, `FORGE_COLD_MARKET_SPACE_ID`, `FORGE_COLD_MARKET_DATA_TOKEN`, `FORGE_COLD_NEWS_SPACE_ID`, and `FORGE_COLD_NEWS_DATA_TOKEN`. Other keys → 400 `key_not_allowed`; bad values → 400 `invalid_value`. Writes the file as 0600 and keeps its other lines. Takes effect on the next Market Studio rollout, which passes the keys into the app container. |
 | POST | `/v1/admin/forge-market-rollout-slot/release` | bearer | Emergency release of Market rollout serialization slot. |

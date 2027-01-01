@@ -7,7 +7,7 @@ import html
 import base64
 from pathlib import Path
 
-from completion_jobs import JOB_COLLECTION, CompletionJobs, job_id_from_path
+from completion_jobs import JOB_COLLECTION, SLOTS, CompletionJobs, job_id_from_path
 import hashlib
 import hmac
 import json
@@ -237,7 +237,7 @@ class GateHandler(BaseHTTPRequestHandler):
             self._completion_job(parsed.path)
             return
         if parsed.path == "/_forge_auth/health":
-            payload = json.dumps({"ok": True, "service": "forge-auth-gate", "mode": MODE}).encode("utf-8")
+            payload = json.dumps({"ok": True, "service": "forge-auth-gate", "mode": MODE, "completions": SLOTS.snapshot()}).encode("utf-8")
             self.send_response(200)
             self.send_header("Content-Type", "application/json")
             self.send_header("Content-Length", str(len(payload)))
@@ -277,7 +277,7 @@ class GateHandler(BaseHTTPRequestHandler):
             return
         authz = (self.headers.get("Authorization") or "").strip()
         if authz:
-            self._proxy(extra_headers={})
+            self._proxy_limited(extra_headers={})
             return
         session = _read_cookie(self._cookie_value())
         if not session:
@@ -297,7 +297,18 @@ class GateHandler(BaseHTTPRequestHandler):
             extra["Authorization"] = f"Basic {token}"
         else:
             extra = session_upstream_headers(session) or {}
-        self._proxy(extra_headers=extra)
+        self._proxy_limited(extra_headers=extra)
+
+    def _proxy_limited(self, extra_headers: dict[str, str]) -> None:
+        path = urllib.parse.urlparse(self.path).path or "/"
+        if self.command == "POST" and path.rstrip("/") == "/api/chat/completions":
+            SLOTS.acquire()
+            try:
+                self._proxy(extra_headers)
+            finally:
+                SLOTS.release()
+            return
+        self._proxy(extra_headers)
 
     def _completion_job(self, path: str) -> None:
         authz = (self.headers.get("Authorization") or "").strip()
@@ -325,8 +336,9 @@ class GateHandler(BaseHTTPRequestHandler):
             self._json(404, {"error": "job not found"})
             return
         status = str(record.get("status") or "")
-        code = 202 if status == "running" else 200
-        retry_after = int(record.get("retry_after") or 0) if status in {"running", "limited"} else None
+        pending = status in {"queued", "running"}
+        code = 202 if pending else 200
+        retry_after = int(record.get("retry_after") or 0) if status in {"queued", "running", "limited"} else None
         self._json(code, record, retry_after=retry_after)
 
     def _json(self, status: int, payload: dict, *, retry_after: int | None = None) -> None:

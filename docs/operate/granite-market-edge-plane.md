@@ -26,7 +26,7 @@ Profile path default: `~/.config/microsoft-edge-granite-market` — **never** co
 2. Open Fleet CDP stream for the Granite profile and sign into TradingView
 3. Set Flex/LLM secrets in `deploy/forge-market-studio/.env` and restart `market-app`
 
-**IB Gateway:** log in `gw1` on Mercury. Studio live IBKR routes relay to Granite. Granite calls `https://mercury.forgedc.net/v1/app-gateways/ibgw` with the Granite service bearer after checking the `info@autowww.org` session.
+**IB Gateway:** log in `gw1` on Mercury. Studio live IBKR routes relay to Granite. Granite calls `https://mercury.forgedc.net/v1/app-gateways/ibgw` with the Mercury Fleet bearer after checking the `info@autowww.org` session.
 
 **Flex Client Portal setup:** use Studio Flex ensure on the **laptop** operator Edge.
 

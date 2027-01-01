@@ -4,7 +4,7 @@ Operator runbook for Open WebUI on **Mercury**. Browsers sign in with Google thr
 
 ## Boundary
 
-- Public UI: **`https://webui.forgedc.net`**. Mercury Cloudflare tunnel `6e783b10-a38e-4715-a57e-f55c649fcba2` sends that hostname to the auth gate on `127.0.0.1:19809`, which proxies to Open WebUI on `127.0.0.1:19808`.
+- Public UI: **`https://webui.forgedc.net`**. Mercury Cloudflare tunnel `6e783b10-a38e-4715-a57e-f55c649fcba2` sends that hostname to the auth gate on `127.0.0.1:19809`, which proxies to Open WebUI on `127.0.0.1:19808`. The gate lets at most **5** completions run upstream at once, across `/api/forge/completions` and `/api/chat/completions`. Extra requests stay queued.
 - A browser with no cookie is redirected to `https://login.forgedc.net/api/auth/oidc/start?return_to=https://webui.forgedc.net`. After Google accepts an **active** Lenses tenant, the gate sets a host cookie and sends `X-Forwarded-Email` to Open WebUI. `Authorization: Bearer` (API keys) is passed through and does not require Google.
 - Deploy compose with [deploy/open-webui](../../deploy/open-webui/README.md) on Mercury (`open-webui-host-guard.sh` allows Mercury). Ingress and DNS: `deploy/open-webui/scripts/apply-cf-webui-tunnel.sh` (Mercury tunnel, origin `:19809`).
 - **Not on the operator ASUS laptop:** do not run Open WebUI compose locally; use **`deploy/open-webui/scripts/stop-open-webui-local.sh`** if containers appear.

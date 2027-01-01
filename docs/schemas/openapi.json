@@ -3699,6 +3699,92 @@
         ]
       }
     },
+    "/pg-relay": {
+      "get": {
+        "tags": ["v1"],
+        "summary": "GET /pg-relay",
+        "operationId": "getPgRelay",
+        "description": "WebSocket bridge to Granite DEV Postgres. Requires the relay secret.",
+        "responses": {
+          "101": { "description": "Switching Protocols." },
+          "401": { "description": "Unauthorized." }
+        }
+      }
+    },
+    "/v1/admin/forge-market-dev-pg-relay": {
+      "get": {
+        "tags": ["v1"],
+        "summary": "GET /v1/admin/forge-market-dev-pg-relay",
+        "operationId": "getV1AdminForgeMarketDevPgRelay",
+        "description": "DEV Postgres relay status. Never returns the shared secret.",
+        "responses": {
+          "200": {
+            "description": "Success payload (see handbook for fields).",
+            "content": { "application/json": { "schema": { "$ref": "#/components/schemas/FleetJsonSuccess" } } }
+          },
+          "401": {
+            "description": "Unauthorized.",
+            "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ErrorJson" } } }
+          }
+        },
+        "security": [{ "bearerAuth": [] }]
+      },
+      "post": {
+        "tags": ["v1"],
+        "summary": "POST /v1/admin/forge-market-dev-pg-relay",
+        "operationId": "postV1AdminForgeMarketDevPgRelay",
+        "description": "Start, stop, probe, or rotate the DEV Postgres relay secret.",
+        "responses": {
+          "200": {
+            "description": "Success payload (see handbook for fields).",
+            "content": { "application/json": { "schema": { "$ref": "#/components/schemas/FleetJsonSuccess" } } }
+          },
+          "401": {
+            "description": "Unauthorized.",
+            "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ErrorJson" } } }
+          }
+        },
+        "security": [{ "bearerAuth": [] }]
+      }
+    },
+    "/v1/admin/forge-market-dev-retire-app": {
+      "post": {
+        "tags": ["v1"],
+        "summary": "POST /v1/admin/forge-market-dev-retire-app",
+        "operationId": "postV1AdminForgeMarketDevRetireApp",
+        "description": "Stop the Granite DEV Market Studio app and keep DEV Postgres.",
+        "responses": {
+          "200": {
+            "description": "Success payload (see handbook for fields).",
+            "content": { "application/json": { "schema": { "$ref": "#/components/schemas/FleetJsonSuccess" } } }
+          },
+          "401": {
+            "description": "Unauthorized.",
+            "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ErrorJson" } } }
+          }
+        },
+        "security": [{ "bearerAuth": [] }]
+      }
+    },
+    "/v1/admin/forge-market-dev-subset": {
+      "post": {
+        "tags": ["v1"],
+        "summary": "POST /v1/admin/forge-market-dev-subset",
+        "operationId": "postV1AdminForgeMarketDevSubset",
+        "description": "Copy the semiconductors + 2-year prod subset into Granite DEV Postgres.",
+        "responses": {
+          "200": {
+            "description": "Success payload (see handbook for fields).",
+            "content": { "application/json": { "schema": { "$ref": "#/components/schemas/FleetJsonSuccess" } } }
+          },
+          "401": {
+            "description": "Unauthorized.",
+            "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ErrorJson" } } }
+          }
+        },
+        "security": [{ "bearerAuth": [] }]
+      }
+    },
     "/v1/admin/forge-market-studio-rollout-contract": {
       "get": {
         "tags": [
