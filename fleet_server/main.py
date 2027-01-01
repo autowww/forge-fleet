@@ -3169,7 +3169,7 @@ class FleetHandler(BaseHTTPRequestHandler):
             # already installed.  The container reaches the host Postgres ports via
             # host.docker.internal; rewrite 127.0.0.1 in the URLs accordingly.
             _container = str(
-                (body or {}).get("app_container") or "forge-market-app-prod"
+                (body or {}).get("app_container") or os.environ.get("FORGE_MARKET_APP_CONTAINER") or "forge-market-app"
             )
             _has_docker = (
                 subprocess.run(
