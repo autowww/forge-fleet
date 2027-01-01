@@ -75,11 +75,8 @@ def _build_schema_summary(snapshot: dict[str, Any]) -> dict[str, Any]:
             uk_by_table.setdefault(tkey, []).append(kcols)
 
     fk_cols_by_table: dict[tuple[str, str], set[str]] = {}
-    outbound_fk_count: dict[str, int] = {}
     for fk in fks:
         tkey = (fk.get("schema", ""), fk.get("table", ""))
-        frm = f"{tkey[0]}.{tkey[1]}"
-        outbound_fk_count[frm] = outbound_fk_count.get(frm, 0) + 1
         for c in fk.get("cols") or []:
             fk_cols_by_table.setdefault(tkey, set()).add(c)
 
@@ -124,9 +121,9 @@ def _build_schema_summary(snapshot: dict[str, Any]) -> dict[str, Any]:
     top10_bp = (obs.get("top10_share_bp") or {}).get("value")
     if isinstance(top10_bp, (int, float)) and top10_bp >= 9000:
         for t in tables[:10]:
-            t["findings"].append({"rule": "CAT-006", "level": "P3", "reason": f"Top-10 largest table ({top10_bp / 100:.1f}% cluster share)"})
+            t["findings"].append({"rule": "CAT-006", "level": "P3", "reason": f"Top-10 largest table ({top10_bp / 100:.1f}% of this database)"})
 
-    # Deduplicate FK edges and infer cardinality (1:1, 1:N, M:N)
+    # Deduplicate FK edges and infer cardinality (1:1 or 1:N)
     seen_fk: set[tuple[str, str, str]] = set()
     fk_edges: list[dict[str, Any]] = []
     for fk in fks:
@@ -145,12 +142,10 @@ def _build_schema_summary(snapshot: dict[str, Any]) -> dict[str, Any]:
         fset = set(fcols)
         # Cardinality heuristic:
         # 1:1 if FK columns exactly match PK or a UK on the referencing table
-        # M:N if referencing table is a bridge table (≥2 outbound FKs and PK is subset of FK cols)
-        # 1:N otherwise (parent 1 → N child)
+        # 1:N otherwise (parent 1 → N child). A single FK is never M:N; the schema map
+        # marks the junction table that makes its two parents many-to-many.
         if fset and (fset == set(src_pk) or any(fset == set(u) for u in src_uks)):
             card = "1:1"
-        elif outbound_fk_count.get(frm, 0) >= 2 and src_pk and set(src_pk).issubset(fk_cols_by_table.get(tkey, set())):
-            card = "M:N"
         else:
             card = "1:N"
         fk_edges.append({

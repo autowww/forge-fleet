@@ -1078,6 +1078,14 @@ class FleetHandler(BaseHTTPRequestHandler):
                 return
             self._send_raw(200, audit_js, "application/javascript; charset=utf-8")
             return
+        if path == "/admin/db-schema-map.js":
+            try:
+                map_js = resources.files("fleet_server").joinpath("static/db-schema-map.js").read_bytes()
+            except OSError:
+                self._send_raw(404, b"", "text/plain; charset=utf-8")
+                return
+            self._send_raw(200, map_js, "application/javascript; charset=utf-8")
+            return
         if path == "/admin/capacity.js":
             try:
                 cap_js = resources.files("fleet_server").joinpath("static/capacity.js").read_bytes()
