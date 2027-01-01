@@ -199,23 +199,7 @@
   }
 
   /* ─── Target map ────────────────────────────────────────────── */
-  /* ─── Schema diagram helpers ────────────────────────────────── */
-  function classifyLayer(subject) {
-    if (subject === "fleet.cluster" || subject.startsWith("fleet.")) return 0;
-    if (subject.startsWith("node.") || subject.startsWith("node:")
-        || subject.startsWith("peer.") || subject.startsWith("peer:")) return 1;
-    return 2;
-  }
-
-  function formatSchemaLabel(id) {
-    var dot = id.indexOf(".");
-    var col = id.indexOf(":");
-    var sep = (dot >= 0 && (col < 0 || dot < col)) ? dot : (col >= 0 ? col : -1);
-    if (sep > 0) {
-      return { main: id.substring(sep + 1), sub: id.substring(0, sep) };
-    }
-    return { main: id, sub: "" };
-  }
+  /* ─── Schema Explorer helpers ───────────────────────────────── */
 
   function worstFindingLevel(findings) {
     var order = { P0: 0, P1: 1, P2: 2, P3: 3 };
@@ -235,181 +219,249 @@
     return (worst === "P0" || worst === "P1") ? "critical" : "finding";
   }
 
-  function renderSchema(results, overview) {
-    var container = el("fleet-db-audit-schema-inner");
-    var metaEl    = el("fleet-db-audit-schema-meta");
-    if (!container) return;
+  /* Format bytes as human-readable GB/MB/KB */
+  function fmtBytes(n) {
+    n = Number(n) || 0;
+    if (n >= 1073741824) return (n / 1073741824).toFixed(2) + " GB";
+    if (n >= 1048576)    return (n / 1048576).toFixed(1) + " MB";
+    if (n >= 1024)       return (n / 1024).toFixed(0) + " KB";
+    return n + " B";
+  }
 
-    if (!results || !results.length) {
-      container.innerHTML = '<p class="small text-body-secondary mb-0">Run a cluster audit to populate the schema diagram.</p>';
-      if (metaEl) metaEl.textContent = "";
-      return;
-    }
-
-    /* build node map from results */
-    var nodeMap = {};
+  /* Build the subject→results map and the receipt data map */
+  function buildSubjectMap(results, receipts) {
+    var bySubject = {};
     (results || []).forEach(function (r) {
       var s = r.subject;
-      if (!nodeMap[s]) {
-        nodeMap[s] = { id: s, results: [], layer: classifyLayer(s), label: formatSchemaLabel(s), missing: false };
+      if (!bySubject[s]) bySubject[s] = { results: [], receipt: null };
+      bySubject[s].results.push(r);
+    });
+    /* attach receipt data (parents_top20) per DB subject */
+    (receipts || []).forEach(function (rec) {
+      var tid  = rec.target_id;
+      var top20 = (rec.payload || {}).parents_top20;
+      if (top20 && tid) {
+        if (!bySubject[tid]) bySubject[tid] = { results: [], receipt: null };
+        bySubject[tid].receipt = rec;
       }
-      nodeMap[s].results.push(r);
     });
+    return bySubject;
+  }
 
-    /* add expected-but-missing instances */
-    var latestRun = _s.overview && _s.overview.latest_run;
-    var expected  = latestRun && latestRun.expected;
-    if (expected) {
-      (expected.expected_instance_ids || []).forEach(function (id) {
-        if (!nodeMap[id]) {
-          nodeMap[id] = { id: id, results: [], layer: classifyLayer(id), label: formatSchemaLabel(id), missing: true };
-        }
-      });
+  /* Render one rule-check flowchart inside the detail pane for a subject */
+  function renderRuleCanvas(subjectResults) {
+    var rules = subjectResults || [];
+    if (!rules.length) {
+      return '<p class="small text-body-secondary mb-0">No rule results recorded for this subject.</p>';
     }
+    /* layout: up to 4 nodes per row */
+    var COLS  = Math.min(4, rules.length);
+    var NODE_W = 144, NODE_H = 78, H_GAP = 16, V_GAP = 36, PAD = 12;
+    var rows  = Math.ceil(rules.length / COLS);
+    var canvasW = COLS * (NODE_W + H_GAP) - H_GAP + PAD * 2;
+    var canvasH = rows * (NODE_H + V_GAP) - V_GAP + PAD * 2;
 
-    /* group by layer */
-    var layers = [[], [], []];
-    Object.keys(nodeMap).forEach(function (k) {
-      var n = nodeMap[k];
-      var l = Math.min(2, Math.max(0, n.layer));
-      layers[l].push(n);
-    });
-    layers.forEach(function (l) { l.sort(function (a, b) { return a.id.localeCompare(b.id); }); });
-
-    /* layout constants */
-    var NODE_W = 152, NODE_H = 80, H_GAP = 20, LAYER_H = 140, PAD = 20;
-    var usedLayers = layers.filter(function (l) { return l.length > 0; });
-    var maxNodes   = Math.max.apply(null, usedLayers.map(function (l) { return l.length; }));
-    var canvasW    = Math.max(480, maxNodes * (NODE_W + H_GAP) - H_GAP + PAD * 2);
-    var canvasH    = usedLayers.length * LAYER_H + NODE_H + PAD;
-
-    /* calculate positions */
-    var positions = {};
-    var layerY    = PAD;
-    layers.forEach(function (layer) {
-      if (!layer.length) return;
-      var totalW = layer.length * (NODE_W + H_GAP) - H_GAP;
-      var startX = Math.round((canvasW - totalW) / 2);
-      layer.forEach(function (node, i) {
-        positions[node.id] = { x: startX + i * (NODE_W + H_GAP), y: layerY };
-      });
-      layerY += LAYER_H;
-    });
-
-    /* build edges */
-    var edges = [];
-    var clusterNode = layers[0][0];
-    if (clusterNode) {
-      layers[1].forEach(function (n) {
-        edges.push({ from: clusterNode.id, to: n.id, missing: n.missing });
-      });
-    }
-    /* instance → database edges */
-    var targetOwner = {};
-    if (expected) {
-      (expected.targets || []).forEach(function (t) { targetOwner[t.id] = t.node; });
-    }
-    layers[2].forEach(function (dbNode) {
-      /* find owning instance: prefer match by hostname */
-      var ownerHost = targetOwner[dbNode.id] || "";
-      var instId    = null;
-      layers[1].forEach(function (inst) {
-        if (!instId && !inst.missing && ownerHost && inst.id.indexOf(ownerHost) >= 0) {
-          instId = inst.id;
-        }
-      });
-      if (!instId && layers[1].length) {
-        instId = layers[1].find(function (n) { return !n.missing; });
-        instId = instId ? instId.id : layers[1][0].id;
-      }
-      if (instId) edges.push({ from: instId, to: dbNode.id, missing: false });
-    });
-
-    /* build SVG edges */
-    var svgPaths = edges.map(function (edge) {
-      var fp = positions[edge.from], tp = positions[edge.to];
-      if (!fp || !tp) return "";
-      var x1 = fp.x + NODE_W / 2, y1 = fp.y + NODE_H;
-      var x2 = tp.x + NODE_W / 2, y2 = tp.y;
-      var dy = (y2 - y1) * 0.45;
-      var dash  = edge.missing ? "4 3" : "none";
-      var color = edge.missing ? "var(--bs-secondary-color)" : "var(--bs-border-color)";
-      return '<path d="M' + x1 + ',' + y1 + ' C' + x1 + ',' + (y1 + dy)
-        + ' ' + x2 + ',' + (y2 - dy) + ' ' + x2 + ',' + y2 + '"'
-        + ' stroke="' + color + '" stroke-width="1.5" fill="none" stroke-dasharray="' + dash + '"/>'
-        + '<polygon points="' + x2 + ',' + y2 + ' ' + (x2 - 5) + ',' + (y2 - 8) + ' ' + (x2 + 5) + ',' + (y2 - 8) + '"'
-        + ' fill="' + color + '"/>';
-    }).join("");
-
-    /* build node HTML */
-    var nodeHtml = Object.keys(nodeMap).map(function (k) {
-      var node = nodeMap[k];
-      var pos  = positions[node.id];
-      if (!pos) return "";
-      var rag      = node.missing ? "missing" : computeRAG(node.results);
-      var findings = node.results.filter(function (r) { return r.status === "FINDING"; });
-      var lbl      = node.label;
+    var nodes = rules.map(function (r, i) {
+      var col = i % COLS, row = Math.floor(i / COLS);
+      var x   = PAD + col * (NODE_W + H_GAP);
+      var y   = PAD + row * (NODE_H + V_GAP);
+      var rag = r.status === "FINDING"
+        ? ((r.level === "P0" || r.level === "P1") ? "critical" : "finding")
+        : r.status === "PASS" ? "ok" : "unknown";
+      var desc = r.rule || r.id || "—";
       var foot;
-      if (node.missing) {
-        foot = '<span class="fleet-db-status fleet-db-status--unknown">missing</span>';
-      } else if (findings.length) {
-        foot = levelBadge(worstFindingLevel(findings))
-          + ' <span class="small ms-1">' + findings.length + " finding" + (findings.length !== 1 ? "s" : "") + "</span>";
+      if (r.status === "FINDING") {
+        foot = levelBadge(r.level || "P3") + ' <span class="small ms-1">finding</span>';
+      } else if (r.status === "PASS") {
+        foot = statusChip("PASS");
       } else {
-        var unknCount = node.results.filter(function(r) { return r.status === "UNKNOWN"; }).length;
-        foot = unknCount === node.results.length && node.results.length > 0
-          ? '<span class="fleet-db-status fleet-db-status--unknown">' + unknCount + " unknown</span>"
-          : '<span class="fleet-db-status fleet-db-status--pass">ok</span>';
+        foot = statusChip(r.status || "UNKNOWN");
       }
+      var valLine = r.value != null
+        ? '<div class="fleet-db-schema-node__sub">' + esc(String(r.value).substring(0, 22)) + "</div>"
+        : "";
       return '<button type="button" class="fleet-db-schema-node fleet-db-schema-node--' + rag + '"'
-        + ' data-schema-subject="' + esc(node.id) + '"'
-        + ' style="left:' + pos.x + 'px;top:' + pos.y + 'px"'
-        + ' title="' + esc(node.id) + ' — click to see findings">'
-        + '<div class="fleet-db-schema-node__label">' + esc(lbl.main) + "</div>"
-        + (lbl.sub ? '<div class="fleet-db-schema-node__sub">' + esc(lbl.sub) + "</div>" : "")
+        + ' data-schema-rule-idx="' + i + '"'
+        + ' style="left:' + x + 'px;top:' + y + 'px;width:' + NODE_W + 'px;min-height:' + NODE_H + 'px"'
+        + ' title="' + esc(desc) + ' — ' + esc(r.status || "") + '">'
+        + '<div class="fleet-db-schema-node__label">' + esc(desc) + "</div>"
+        + valLine
         + '<div class="fleet-db-schema-node__foot">' + foot + "</div>"
         + "</button>";
     }).join("");
 
-    container.innerHTML =
-      '<div class="fleet-db-schema-canvas" style="width:' + canvasW + "px;height:" + canvasH + 'px">'
-      + '<svg style="position:absolute;top:0;left:0;width:' + canvasW + "px;height:" + canvasH + 'px;pointer-events:none;overflow:visible" aria-hidden="true">'
-      + svgPaths + "</svg>"
-      + nodeHtml
-      + "</div>";
-
-    if (metaEl) {
-      var total = Object.keys(nodeMap).length;
-      var findings = Object.keys(nodeMap).filter(function(k) { return computeRAG(nodeMap[k].results) !== "ok" && computeRAG(nodeMap[k].results) !== "unknown"; });
-      metaEl.textContent = total + " subject" + (total !== 1 ? "s" : "") + (findings.length ? " · " + findings.length + " with findings" : "");
-    }
+    return '<div class="overflow-auto pb-1"><div class="fleet-db-schema-canvas" style="width:' + canvasW
+      + 'px;height:' + canvasH + 'px">' + nodes + "</div></div>";
   }
 
-  function openSubjectModal(subjectId) {
-    var results = (_s.results || []).filter(function (r) { return r.subject === subjectId; });
+  /* Render top-tables list from parents_top20 receipt data */
+  function renderTableList(parents) {
+    if (!parents || !parents.length) {
+      return '<p class="small text-body-secondary mb-0">Table-level data will appear here after the next cluster audit (coming in v0.3.319+).</p>';
+    }
+    var maxBytes = Math.max.apply(null, parents.map(function (p) { return p.bytes || 0; })) || 1;
+    var rows = parents.map(function (p) {
+      var pct  = Math.round(((p.bytes || 0) / maxBytes) * 100);
+      var schema = p.schema !== "public" ? '<span class="text-body-secondary">' + esc(p.schema) + ".</span>" : "";
+      return '<div class="fleet-db-table-row">'
+        + '<div class="fleet-db-table-row__name">' + schema + esc(p.table || "—") + "</div>"
+        + '<div class="fleet-db-table-row__bar"><i style="width:' + pct + '%"></i></div>'
+        + '<div class="fleet-db-table-row__size">' + esc(fmtBytes(p.bytes)) + "</div>"
+        + "</div>";
+    }).join("");
+    return '<div class="mb-0">' + rows + "</div>";
+  }
+
+  /* Render the right-panel detail for a selected subject */
+  function renderSubjectDetail(subjectId) {
+    var detail  = el("fleet-db-audit-schema-detail");
+    if (!detail) return;
+    var map     = buildSubjectMap(_s.results, _s.run ? _s.run.receipts : []);
+    var entry   = map[subjectId] || { results: [], receipt: null };
+    var results = entry.results;
+    var receipt = entry.receipt;
+    var parents = receipt && (receipt.payload || {}).parents_top20;
+    var tgt     = receipt && (receipt.payload || {}).target || {};
+
+    /* header */
+    var ragStr  = computeRAG(results);
+    var ragDot  = '<span class="fleet-db-schema-subject__rag fleet-db-schema-subject__rag--' + ragStr + '"></span>';
+    var metaStr = [tgt.adapter, tgt.cluster, tgt.node].filter(Boolean).join(" · ");
+    var profileStr = (tgt.profiles || []).map(function(p) {
+      return '<span class="badge text-bg-secondary me-1">' + esc(p) + "</span>";
+    }).join("");
+    var findingsForSubject = results.filter(function(r) { return r.status === "FINDING"; });
+    var summaryStr = findingsForSubject.length
+      ? levelBadge(worstFindingLevel(findingsForSubject)) + " " + findingsForSubject.length + " finding" + (findingsForSubject.length !== 1 ? "s" : "")
+      : results.length ? statusChip("PASS") : statusChip("UNKNOWN");
+
+    var html = '<div class="fleet-db-schema-db-head">'
+      + ragDot
+      + '<div class="fleet-db-schema-db-head__name">' + esc(subjectId) + "</div>"
+      + (metaStr ? '<div class="fleet-db-schema-db-head__meta">' + esc(metaStr) + "</div>" : "")
+      + (profileStr ? '<div>' + profileStr + "</div>" : "")
+      + '<div class="ms-auto">' + summaryStr + "</div>"
+      + "</div>";
+
+    /* rule flowchart */
+    html += '<h4 class="small fw-semibold text-body-secondary text-uppercase mb-2" style="letter-spacing:.05em;font-size:.7rem">Audit rule checks</h4>';
+    html += renderRuleCanvas(results);
+    html += '<div class="small text-body-secondary mt-1 mb-3">Click a rule node to see its detail.</div>';
+
+    /* table list */
+    html += '<h4 class="small fw-semibold text-body-secondary text-uppercase mb-2 mt-3" style="letter-spacing:.05em;font-size:.7rem">Where the bytes are</h4>';
+    html += renderTableList(parents);
+
+    detail.innerHTML = html;
+
+    /* wire rule-node clicks to subject modal */
+    detail.querySelectorAll("[data-schema-rule-idx]").forEach(function (btn) {
+      btn.addEventListener("click", function () {
+        var idx = parseInt(btn.dataset.schemaRuleIdx, 10);
+        var r = results[idx];
+        if (r) openSubjectModal(subjectId, r);
+      });
+    });
+  }
+
+  /* Populate the left sidebar with subject buttons */
+  function renderSchema(results, overview) {
+    var sidebarEl = el("fleet-db-audit-schema-subject-list");
+    var metaEl    = el("fleet-db-audit-schema-meta");
+    var detailEl  = el("fleet-db-audit-schema-detail");
+    if (!sidebarEl) return;
+
+    if (!results || !results.length) {
+      sidebarEl.innerHTML = '<div class="fleet-db-schema-subject text-body-secondary">No audit data — run a cluster audit first.</div>';
+      if (detailEl) detailEl.innerHTML = '<p class="small text-body-secondary ps-1 mb-0">Run a cluster audit to populate the schema explorer.</p>';
+      if (metaEl) metaEl.textContent = "";
+      return;
+    }
+
+    var bySubject = buildSubjectMap(results, _s.run ? _s.run.receipts : []);
+    var subjects  = Object.keys(bySubject).sort();
+
+    /* sort: databases first, then instances, then cluster */
+    subjects.sort(function (a, b) {
+      var layerOf = function(s) {
+        if (s === "fleet.cluster" || s.startsWith("fleet.")) return 2;
+        if (s.startsWith("node.") || s.startsWith("node:") || s.startsWith("peer.")) return 1;
+        return 0;
+      };
+      return layerOf(a) - layerOf(b) || a.localeCompare(b);
+    });
+
+    sidebarEl.innerHTML = subjects.map(function (s) {
+      var entry = bySubject[s];
+      var rag   = computeRAG(entry.results);
+      var findings = entry.results.filter(function(r) { return r.status === "FINDING"; });
+      var hint  = findings.length
+        ? findings.length + " finding" + (findings.length !== 1 ? "s" : "")
+        : entry.results.length ? "pass" : "unknown";
+      return '<button type="button" class="fleet-db-schema-subject" data-schema-subject="' + esc(s) + '">'
+        + '<span class="fleet-db-schema-subject__rag fleet-db-schema-subject__rag--' + rag + '"></span>'
+        + esc(s)
+        + '<span class="fleet-db-schema-subject__hint">' + esc(hint) + "</span>"
+        + "</button>";
+    }).join("");
+
+    if (metaEl) {
+      var dbSubjects = subjects.filter(function(s) { return !s.startsWith("fleet.") && !s.startsWith("node.") && !s.startsWith("node:"); });
+      metaEl.textContent = subjects.length + " subjects" + (dbSubjects.length ? " · " + dbSubjects.length + " databases" : "");
+    }
+
+    /* auto-select first DB subject */
+    var firstDb = subjects.find(function(s) { return !s.startsWith("fleet.") && !s.startsWith("node.") && !s.startsWith("node:"); })
+      || subjects[0];
+    if (firstDb) selectSchemaSubject(firstDb);
+  }
+
+  function selectSchemaSubject(subjectId) {
+    var sidebarEl = el("fleet-db-audit-schema-subject-list");
+    if (sidebarEl) {
+      sidebarEl.querySelectorAll(".fleet-db-schema-subject").forEach(function (btn) {
+        btn.classList.toggle("active", btn.dataset.schemaSubject === subjectId);
+      });
+    }
+    renderSubjectDetail(subjectId);
+  }
+
+  /* Rule-detail modal (replaces old subject modal which showed full subject) */
+  function openSubjectModal(subjectId, ruleResult) {
     var modalEl = el("fleet-db-audit-subject-modal");
     var bodyEl  = el("fleet-db-audit-subject-body");
     var titleEl = el("fleet-db-audit-subject-title");
     if (!modalEl) return;
-    if (titleEl) titleEl.textContent = subjectId;
+    if (titleEl) titleEl.textContent = (ruleResult ? (ruleResult.rule || ruleResult.id || "Rule") : subjectId);
     if (bodyEl) {
-      if (!results.length) {
-        bodyEl.innerHTML = '<p class="text-body-secondary small mb-0">No results recorded for this subject in the latest run.</p>';
+      if (ruleResult) {
+        /* show single rule detail */
+        var rows = [
+          ["Subject", esc(ruleResult.subject || subjectId)],
+          ["Rule", esc(ruleResult.rule || "—")],
+          ["Status", statusChip(ruleResult.status)],
+          ["Level", levelBadge(ruleResult.level)],
+          ["Value", esc(ruleResult.value != null ? String(ruleResult.value) : "—")],
+          ["Proposal", esc(ruleResult.proposal || "—")],
+        ];
+        bodyEl.innerHTML = "<dl class=\"row small mb-0\">"
+          + rows.map(function(r) {
+            return "<dt class=\"col-sm-3 text-body-secondary\">" + r[0] + "</dt><dd class=\"col-sm-9 fleet-mono\">" + r[1] + "</dd>";
+          }).join("")
+          + "</dl>";
       } else {
-        bodyEl.innerHTML =
-          '<div class="table-responsive"><table class="table table-sm table-hover align-middle mb-0">'
-          + '<thead class="table-light"><tr><th>Level</th><th>Status</th><th>Rule</th><th>Value</th><th>Proposal</th></tr></thead>'
-          + "<tbody>"
-          + results.map(function (r) {
-              return "<tr>"
-                + "<td>" + levelBadge(r.level)   + "</td>"
-                + "<td>" + statusChip(r.status)  + "</td>"
+        /* fallback: all results for subject */
+        var results = (_s.results || []).filter(function(r) { return r.subject === subjectId; });
+        bodyEl.innerHTML = results.length
+          ? '<div class="table-responsive"><table class="table table-sm table-hover align-middle mb-0">'
+            + '<thead class="table-light"><tr><th>Level</th><th>Status</th><th>Rule</th><th>Value</th><th>Proposal</th></tr></thead>'
+            + "<tbody>" + results.map(function(r) {
+              return "<tr><td>" + levelBadge(r.level) + "</td><td>" + statusChip(r.status) + "</td>"
                 + '<td class="fleet-mono small">' + esc(r.rule || "—") + "</td>"
                 + '<td class="small fleet-mono">' + esc(r.value != null ? String(r.value) : "—") + "</td>"
-                + '<td class="small text-body-secondary">' + esc(r.proposal || "") + "</td>"
-                + "</tr>";
-            }).join("")
-          + "</tbody></table></div>";
+                + '<td class="small text-body-secondary">' + esc(r.proposal || "") + "</td></tr>";
+            }).join("") + "</tbody></table></div>"
+          : '<p class="text-body-secondary small mb-0">No results recorded for this subject.</p>';
       }
     }
     bootstrap.Modal.getOrCreateInstance(modalEl).show();
@@ -1068,10 +1120,16 @@
         return;
       }
 
-      /* schema diagram node → subject modal */
-      var schemaNode = t.closest("[data-schema-subject]");
-      if (schemaNode && schemaNode.dataset.schemaSubject) {
-        openSubjectModal(schemaNode.dataset.schemaSubject);
+      /* schema sidebar subject button */
+      var schemaSubjBtn = t.closest("[data-schema-subject]");
+      if (schemaSubjBtn && schemaSubjBtn.classList.contains("fleet-db-schema-subject")) {
+        selectSchemaSubject(schemaSubjBtn.dataset.schemaSubject);
+        return;
+      }
+      /* schema canvas rule node → detail modal (handled inline in renderSubjectDetail, but fallback) */
+      var schemaRuleNode = t.closest("[data-schema-rule-idx]");
+      if (schemaRuleNode && schemaRuleNode.dataset.schemaRuleIdx) {
+        /* handled by renderSubjectDetail addEventListener, so no-op here */
         return;
       }
 
