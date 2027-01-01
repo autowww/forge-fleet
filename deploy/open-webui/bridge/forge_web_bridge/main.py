@@ -28,10 +28,18 @@ from forge_web_bridge.guard import (
     env_flag,
     request_id_from,
 )
+from forge_web_bridge.routing import (
+    ProviderRouter,
+    equivalent_model,
+    provider_of,
+    _gemini_gate_from_env,
+)
 
 app = FastAPI(title="forge-web-bridge", version="0.2.0")
 
 _gate = InflightGate.from_env()
+_gemini_gate = _gemini_gate_from_env()
+_router = ProviderRouter(_gate, _gemini_gate)
 
 _models_cache: dict[str, tuple[float, list[str]]] = {}
 _MODELS_CACHE_TTL = float(os.getenv("FORGE_WEB_BRIDGE_MODELS_CACHE_TTL", "120"))
@@ -279,6 +287,7 @@ def _stream_chunks(text: str, model: str, *, request_id: str | None = None):
 def health() -> dict[str, Any]:
     cfg = _settings()
     st = _gate.stats()
+    gemini_upstream = os.getenv("FORGE_WEB_BRIDGE_GEMINI_UPSTREAM", "").strip().rstrip("/")
     return {
         "ok": True,
         "provider": cfg["provider"],
@@ -293,6 +302,8 @@ def health() -> dict[str, Any]:
         "pacing_s": st.pacing_s,
         "rl_wait_s": round(st.rl_wait_s),
         "rl_retry_after_s": st.rl_retry_after_s,
+        "gemini_upstream_configured": bool(gemini_upstream),
+        "routing": _router.stats(),
     }
 
 
@@ -333,31 +344,28 @@ def models(
     return payload
 
 
-def _proxy_gemini_completion(body: ChatCompletionRequest) -> str | None:
-    """Send a short Gemini alias to the Gemini bridge, which still speaks the legacy id."""
-    model = str(body.model or "")
-    if not model.startswith("gemini-") or _settings()["provider"] != "chatgpt":
-        return None
-    upstream = os.getenv("FORGE_WEB_BRIDGE_GEMINI_UPSTREAM", "").strip().rstrip("/")
+def _gemini_upstream_url() -> str:
+    return os.getenv("FORGE_WEB_BRIDGE_GEMINI_UPSTREAM", "").strip().rstrip("/")
+
+
+def _call_via_gemini_upstream(prompt: str, *, model: str, messages: list[dict]) -> str:
+    """Send one prompt to the Gemini bridge (upstream HTTP call, no gate).
+
+    Raises HTTPException so the gate catches it and propagates rate-limit 429s.
+    """
+    upstream = _gemini_upstream_url()
     if not upstream:
-        return None
+        raise HTTPException(status_code=503, detail="Gemini upstream bridge not configured")
     bearer = os.getenv("FORGE_WEB_BRIDGE_GEMINI_UPSTREAM_BEARER", "").strip()
     choice = resolve_requested_model("gemini", "granite-gemini-primary", model)
     legacy = model
     ids = list((choice or {}).get("ids") or [])
     if len(ids) > 1:
         legacy = str(ids[1])
-    messages = [item.model_dump() for item in body.messages]
-    if continues_conversation(messages):
-        messages = [{"role": "user", "content": follow_up_prompt(messages)}]
-    payload = {
-        "model": legacy,
-        "messages": messages,
-        "stream": False,
-    }
-    request = urllib.request.Request(
+    payload = json.dumps({"model": legacy, "messages": messages, "stream": False}).encode()
+    req = urllib.request.Request(
         f"{upstream}/chat/completions",
-        data=json.dumps(payload).encode(),
+        data=payload,
         headers={
             "Authorization": f"Bearer {bearer}",
             "Content-Type": "application/json",
@@ -366,17 +374,125 @@ def _proxy_gemini_completion(body: ChatCompletionRequest) -> str | None:
         method="POST",
     )
     try:
-        with urllib.request.urlopen(request, timeout=180) as response:
+        with urllib.request.urlopen(req, timeout=180) as response:
             data = json.loads(response.read().decode())
     except urllib.error.HTTPError as exc:
         detail = exc.read().decode("utf-8", "replace")[:500]
-        raise HTTPException(status_code=exc.code, detail=detail or exc.reason) from exc
+        ra = exc.headers.get("Retry-After") if exc.headers else None
+        extra = {"Retry-After": str(ra)} if ra and exc.code == 429 else {}
+        raise HTTPException(status_code=exc.code, detail=detail or exc.reason, headers=extra) from exc
     except OSError as exc:
         raise HTTPException(status_code=503, detail=f"Gemini upstream unavailable: {exc}") from exc
     try:
         return str(data["choices"][0]["message"]["content"])
     except (KeyError, IndexError, TypeError) as exc:
         raise HTTPException(status_code=502, detail="Gemini upstream returned no message") from exc
+
+
+def _extract_retry_after(exc: HTTPException) -> int:
+    raw = (exc.headers or {}).get("Retry-After")
+    try:
+        return max(60, int(raw)) if raw else 3600
+    except (TypeError, ValueError):
+        return 3600
+
+
+def _run_gpt_gated(
+    prompt: str,
+    model: str,
+    cdp_url: str,
+    *,
+    continue_thread: bool,
+    provider: str | None = None,
+) -> str:
+    """Run a GPT call through _gate; record rate-limit on 429; raise on error."""
+    try:
+        return _gate.run(
+            lambda: _run_provider(prompt, model=model, cdp_url=cdp_url,
+                                  continue_thread=continue_thread, provider=provider)
+        )
+    except (QueueFull, ProviderRateLimited, ProviderTimeout):
+        raise
+    except HTTPException as exc:
+        if exc.status_code == 429:
+            _gate.mark_rate_limited(_extract_retry_after(exc))
+        raise
+
+
+def _run_gemini_gated(prompt: str, model: str, messages: list[dict]) -> str:
+    """Run a Gemini call through _gemini_gate; record rate-limit on 429; raise on error."""
+    try:
+        return _gemini_gate.run(
+            lambda: _call_via_gemini_upstream(prompt, model=model, messages=messages)
+        )
+    except (QueueFull, ProviderRateLimited, ProviderTimeout):
+        raise
+    except HTTPException as exc:
+        if exc.status_code == 429:
+            _gemini_gate.mark_rate_limited(_extract_retry_after(exc))
+        raise
+
+
+def _run_routed(
+    prompt: str,
+    model: str,
+    cdp_url: str,
+    *,
+    continue_thread: bool,
+    messages: list[dict],
+) -> tuple[str, str]:
+    """Route to GPT or Gemini via the round-robin router; fall back on rate-limit.
+
+    Returns ``(text, model_used)``.  Falls back to the other provider when the
+    preferred one is rate-limited or its gate raises ``ProviderRateLimited``.
+    Raises on non-rate-limit errors or when both providers fail.
+    """
+    preferred_idx, fallback_idx = _router.pick()
+    gemini_messages = list(messages)
+    if continues_conversation(messages):
+        gemini_messages = [{"role": "user", "content": follow_up_prompt(messages)}]
+
+    def _try_provider(idx: int) -> tuple[str, str]:
+        if idx == 0:  # GPT
+            return _run_gpt_gated(prompt, model, cdp_url, continue_thread=continue_thread), model
+        else:  # Gemini
+            gem_model = equivalent_model(model, to_provider="gemini") or "gemini-thinking"
+            return _run_gemini_gated(prompt, gem_model, gemini_messages), gem_model
+
+    # Try preferred provider.
+    first_exc: Exception | None = None
+    try:
+        return _try_provider(preferred_idx)
+    except ProviderRateLimited as exc:
+        first_exc = exc
+    except HTTPException as exc:
+        if exc.status_code != 429:
+            raise
+        first_exc = exc
+    except QueueFull as exc:
+        first_exc = exc
+
+    # Preferred is blocked; try fallback.
+    try:
+        return _try_provider(fallback_idx)
+    except ProviderRateLimited as exc:
+        raise HTTPException(
+            status_code=429,
+            detail=f"both GPT and Gemini are rate-limited: {exc}",
+            headers={"Retry-After": str(exc.retry_after_s)},
+        ) from exc
+    except HTTPException as exc:
+        if exc.status_code != 429:
+            raise
+        raise HTTPException(
+            status_code=429,
+            detail=f"both providers rate-limited ({first_exc}; {exc.detail})",
+            headers={"Retry-After": _extract_retry_after(exc)},
+        ) from exc
+    except QueueFull:
+        if first_exc is not None:
+            raise first_exc  # type: ignore[raise]
+        raise
 
 
 @app.post("/v1/chat/completions")
@@ -390,20 +506,65 @@ def chat_completions(
     request_id = request_id_from(x_forge_request_id)
     headers = {REQUEST_ID_HEADER: request_id}
     local_gemini = _local_gemini(body.model or "")
-    proxied = None if local_gemini else _proxy_gemini_completion(body)
-    if proxied is not None:
-        if body.stream:
-            return StreamingResponse(
-                _stream_chunks(proxied, body.model or "gemini", request_id=request_id),
-                media_type="text/event-stream",
+    gemini_up = _gemini_upstream_url()
+
+    # ── Gemini model explicitly requested ─────────────────────────────────────
+    # Route through _gemini_gate for pacing / rate-limit tracking.  Fall back to
+    # GPT with the equivalent model when Gemini is rate-limited.
+    if not local_gemini and (body.model or "").startswith("gemini-") and _settings()["provider"] == "chatgpt":
+        if not gemini_up:
+            raise HTTPException(
+                status_code=503,
+                detail="Gemini upstream bridge not configured (set FORGE_WEB_BRIDGE_GEMINI_UPSTREAM)",
                 headers=headers,
             )
-        return JSONResponse(_completion_payload(proxied, body.model or "gemini", request_id=request_id), headers=headers)
+        prompt = _last_user_text(body.messages)
+        if not prompt:
+            raise HTTPException(status_code=400, detail="messages must include a user prompt", headers=headers)
+        messages = [item.model_dump() for item in body.messages]
+        if continues_conversation(messages):
+            messages = [{"role": "user", "content": follow_up_prompt(messages)}]
+        model_used = body.model or "gemini-thinking"
+        try:
+            text = _run_gemini_gated(prompt, model_used, messages)
+        except (ProviderRateLimited, HTTPException) as exc:
+            # Gemini rate-limited → fall back to GPT equivalent
+            status = getattr(exc, "status_code", 429) if isinstance(exc, HTTPException) else 429
+            if status != 429:
+                if isinstance(exc, HTTPException):
+                    exc.headers = {**(exc.headers or {}), **headers}
+                raise
+            gpt_model = equivalent_model(model_used, to_provider="chatgpt") or "chatgpt-6-astra-medium"
+            cfg = _settings()
+            try:
+                text = _run_gpt_gated(prompt, gpt_model, cfg["cdp_url"], continue_thread=False)
+                model_used = gpt_model
+            except (ProviderRateLimited, HTTPException, QueueFull, ProviderTimeout) as fb_exc:
+                ra = getattr(exc, "retry_after_s", None) or _extract_retry_after(exc) if isinstance(exc, (ProviderRateLimited, HTTPException)) else 3600
+                raise HTTPException(
+                    status_code=429,
+                    detail=f"Gemini and GPT fallback both unavailable: {fb_exc}",
+                    headers={**headers, "Retry-After": str(ra)},
+                ) from fb_exc
+        except QueueFull as exc:
+            raise HTTPException(status_code=429, detail=str(exc), headers={**headers, "Retry-After": "5"})
+        except ProviderTimeout as exc:
+            raise HTTPException(status_code=504, detail=str(exc), headers=headers)
+        if body.stream:
+            return StreamingResponse(
+                _stream_chunks(text, model_used, request_id=request_id),
+                media_type="text/event-stream", headers=headers,
+            )
+        return JSONResponse(_completion_payload(text, model_used, request_id=request_id), headers=headers)
+
+    # ── Prompt extraction for GPT / local-gemini paths ─────────────────────────
     prompt = _last_user_text(body.messages)
     if not prompt:
         raise HTTPException(status_code=400, detail="messages must include a user prompt", headers=headers)
     model = body.model or _settings()["model_id"]
     cfg = _settings()
+
+    # ── Tenant path (no routing changes) ──────────────────────────────────────
     use_tenant = tenant_uses_selector(model) or os.getenv("FORGE_WEB_BRIDGE_TENANT_ONLY", "").strip().lower() in (
         "1",
         "true",
@@ -425,45 +586,38 @@ def chat_completions(
         )
         if err:
             raise HTTPException(status_code=403, detail=err, headers=headers)
+
+    # ── GPT path with round-robin routing + Gemini fallback ───────────────────
+    continue_thread = continues_conversation([item.model_dump() for item in body.messages])
+    messages = [item.model_dump() for item in body.messages]
+    model_used = model
     try:
-        text = _gate.run(
-            lambda: _run_provider(
-                prompt,
-                model=model,
-                cdp_url=cdp_url,
-                continue_thread=continues_conversation([item.model_dump() for item in body.messages]),
-                provider="gemini" if local_gemini else None,
-            )
-        )
+        if gemini_up and not local_gemini and not use_tenant:
+            text, model_used = _run_routed(prompt, model, cdp_url,
+                                           continue_thread=continue_thread, messages=messages)
+        else:
+            text = _run_gpt_gated(prompt, model, cdp_url,
+                                  continue_thread=continue_thread,
+                                  provider="gemini" if local_gemini else None)
     except QueueFull as exc:
         raise HTTPException(status_code=429, detail=str(exc), headers={**headers, "Retry-After": "5"})
     except ProviderRateLimited as exc:
         raise HTTPException(
-            status_code=429,
-            detail=str(exc),
+            status_code=429, detail=str(exc),
             headers={**headers, "Retry-After": str(exc.retry_after_s)},
         )
     except ProviderTimeout as exc:
         raise HTTPException(status_code=504, detail=str(exc), headers=headers)
     except HTTPException as exc:
         exc.headers = {**(exc.headers or {}), **headers}
-        # When the provider itself returns 429 (ChatGPT usage/pacing limit), record
-        # the block window so subsequent queued requests do not immediately re-hit it.
-        if exc.status_code == 429:
-            raw_ra = (exc.headers or {}).get("Retry-After")
-            try:
-                retry_after = int(raw_ra) if raw_ra else 3600
-            except (TypeError, ValueError):
-                retry_after = 3600
-            _gate.mark_rate_limited(retry_after)
         raise
+
     if body.stream:
         return StreamingResponse(
-            _stream_chunks(text, model, request_id=request_id),
-            media_type="text/event-stream",
-            headers=headers,
+            _stream_chunks(text, model_used, request_id=request_id),
+            media_type="text/event-stream", headers=headers,
         )
-    return JSONResponse(_completion_payload(text, model, request_id=request_id), headers=headers)
+    return JSONResponse(_completion_payload(text, model_used, request_id=request_id), headers=headers)
 
 
 def main() -> None:
