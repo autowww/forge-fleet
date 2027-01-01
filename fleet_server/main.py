@@ -3139,11 +3139,35 @@ class FleetHandler(BaseHTTPRequestHandler):
             code, out = pg_relay.handle_admin(data_dir_p, "POST", body if isinstance(body, dict) else {})
             self._send(code, out)
             return
-        if path == "/v1/admin/forge-market-dev-subset":
+        if path in ("/v1/admin/forge-market-dev-subset", "/v1/admin/forge-market-dev-subset/status"):
             if not self._auth_ok():
                 self._send_unauthorized()
                 return
-            import subprocess
+            import subprocess, threading, time as _time
+
+            _status_dir = Path.home() / ".local" / "state" / "forge-fleet"
+            _status_dir.mkdir(parents=True, exist_ok=True)
+            _status_file = _status_dir / "dev-subset-status.json"
+
+            if path == "/v1/admin/forge-market-dev-subset/status":
+                if not _status_file.exists():
+                    self._send(404, {"ok": False, "error": "no_subset_job"})
+                else:
+                    try:
+                        self._send(200, json.loads(_status_file.read_text()))
+                    except Exception:
+                        self._send(500, {"ok": False, "error": "status_read_error"})
+                return
+
+            # POST — start or re-start the subset copy in a background thread.
+            if _status_file.exists():
+                try:
+                    _prev = json.loads(_status_file.read_text())
+                    if _prev.get("running"):
+                        self._send(409, {"ok": False, "error": "subset_already_running"})
+                        return
+                except Exception:
+                    pass
 
             market_root = Path(
                 str((body or {}).get("forge_market_root") or os.environ.get("FORGE_MARKET_ROOT") or "")
@@ -3165,56 +3189,64 @@ class FleetHandler(BaseHTTPRequestHandler):
                 (body or {}).get("dev_url")
                 or "postgresql://forge_market:forge_market_dev@127.0.0.1:15433/forge_market"
             )
-            # Run the subset script in a one-off python:3.12-slim container with
-            # --network=host (so 127.0.0.1:15432/15433 are reachable) and the
-            # forge-market src mounted read-only from the host.  Installs psycopg
-            # on first run (~5 s); avoids any dependency on the app image version.
+
             _has_docker = (
                 subprocess.run(
                     ["docker", "info"],
                     capture_output=True, text=True, timeout=10, check=False,
                 ).returncode == 0
             )
-            if _has_docker:
-                # Mount the full repo root so paths.REPO_ROOT (parents[2] of paths.py)
-                # resolves to /fm_root, which is needed to locate watchlist YAML files.
-                proc = subprocess.run(
-                    [
-                        "docker", "run", "--rm",
-                        "--network", "host",
-                        "-v", f"{root}:/fm_root:ro",
-                        "-e", f"FORGE_MARKET_PROD_DATABASE_URL={prod_url}",
-                        "-e", f"FORGE_MARKET_DEV_DATABASE_URL={dev_url}",
-                        "-e", "PYTHONPATH=/fm_root/src",
-                        "python:3.12-slim",
-                        "bash", "-c",
-                        "pip install -q 'psycopg[binary]' pyyaml && python3 -m forge_market.operator.dev_subset",
-                    ],
-                    capture_output=True, text=True, timeout=3600, check=False,
-                )
-            else:
-                env = os.environ.copy()
-                env["PYTHONPATH"] = str(root / "src")
-                env["FORGE_MARKET_PROD_DATABASE_URL"] = prod_url
-                env["FORGE_MARKET_DEV_DATABASE_URL"] = dev_url
-                proc = subprocess.run(
-                    ["python3", "-m", "forge_market.operator.dev_subset"],
-                    cwd=str(root),
-                    env=env,
-                    capture_output=True,
-                    text=True,
-                    timeout=3600,
-                    check=False,
-                )
-            payload: dict[str, Any]
-            try:
-                payload = json.loads(proc.stdout.strip().splitlines()[-1]) if proc.stdout.strip() else {}
-            except json.JSONDecodeError:
-                payload = {"ok": False, "error": "subset_output_invalid", "stdout": proc.stdout[-400:]}
-            if proc.returncode != 0:
-                payload.setdefault("ok", False)
-                payload["stderr"] = (proc.stderr or "")[-400:]
-            self._send(200 if payload.get("ok") else 500, payload)
+
+            def _run_subset() -> None:
+                _status_file.write_text(json.dumps(
+                    {"ok": None, "running": True, "started_at": _time.strftime("%Y-%m-%dT%H:%M:%SZ", _time.gmtime())}
+                ))
+                try:
+                    if _has_docker:
+                        proc = subprocess.run(
+                            [
+                                "docker", "run", "--rm",
+                                "--network", "host",
+                                # Mount the full repo root so paths.REPO_ROOT
+                                # (parents[2] of paths.py) resolves to /fm_root.
+                                "-v", f"{root}:/fm_root:ro",
+                                "-e", f"FORGE_MARKET_PROD_DATABASE_URL={prod_url}",
+                                "-e", f"FORGE_MARKET_DEV_DATABASE_URL={dev_url}",
+                                "-e", "PYTHONPATH=/fm_root/src",
+                                "python:3.12-slim",
+                                "bash", "-c",
+                                "pip install -q 'psycopg[binary]' pyyaml && python3 -m forge_market.operator.dev_subset",
+                            ],
+                            capture_output=True, text=True, timeout=3600, check=False,
+                        )
+                    else:
+                        env = os.environ.copy()
+                        env["PYTHONPATH"] = str(root / "src")
+                        env["FORGE_MARKET_PROD_DATABASE_URL"] = prod_url
+                        env["FORGE_MARKET_DEV_DATABASE_URL"] = dev_url
+                        proc = subprocess.run(
+                            ["python3", "-m", "forge_market.operator.dev_subset"],
+                            cwd=str(root), env=env,
+                            capture_output=True, text=True, timeout=3600, check=False,
+                        )
+                    try:
+                        payload: dict[str, Any] = json.loads(proc.stdout.strip().splitlines()[-1]) if proc.stdout.strip() else {}
+                    except json.JSONDecodeError:
+                        payload = {"ok": False, "error": "subset_output_invalid", "stdout": proc.stdout[-400:]}
+                    if proc.returncode != 0:
+                        payload.setdefault("ok", False)
+                        payload["stderr"] = (proc.stderr or "")[-400:]
+                except Exception as exc:
+                    payload = {"ok": False, "error": "subset_exception", "detail": str(exc)[:400]}
+                payload["running"] = False
+                payload["finished_at"] = _time.strftime("%Y-%m-%dT%H:%M:%SZ", _time.gmtime())
+                _status_file.write_text(json.dumps(payload))
+
+            threading.Thread(target=_run_subset, daemon=True).start()
+            self._send(200, {
+                "ok": True, "scheduled": True,
+                "note": "Poll GET /v1/admin/forge-market-dev-subset/status for result.",
+            })
             return
         if path == "/v1/admin/forge-market-dev-retire-app":
             if not self._auth_ok():
