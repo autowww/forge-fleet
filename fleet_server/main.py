@@ -3230,6 +3230,32 @@ class FleetHandler(BaseHTTPRequestHandler):
                     {"ok": None, "running": True, "started_at": _time.strftime("%Y-%m-%dT%H:%M:%SZ", _time.gmtime())}
                 ))
                 try:
+                    # All env-gated migration confirm flags — ensures DEV reaches full
+                    # schema parity with PROD regardless of the mounted source version.
+                    _confirm_flags: list[str] = []
+                    for _cf in (
+                        "FORGE_MARKET_CONFIRM_BARS_V2_DROP",
+                        "FORGE_MARKET_CONFIRM_COVERAGE_V2_DROP",
+                        "FORGE_MARKET_CONFIRM_OBS_DICTIONARY",
+                        "FORGE_MARKET_CONFIRM_ATTR_V3_DROP",
+                        "FORGE_MARKET_CONFIRM_DICTIONARY_DROPS",
+                        "FORGE_MARKET_CONFIRM_LEGACY_ROLLUP_DROP",
+                        "FORGE_MARKET_CONFIRM_NARRATIVE_LLM_STATUS_DICT",
+                        "FORGE_MARKET_CONFIRM_FILINGS_FORM_DICT",
+                        "FORGE_MARKET_CONFIRM_NARRATIVE_OBS_DICT",
+                        "FORGE_MARKET_CONFIRM_STOCK_PRICES_TICKER_ID",
+                        "FORGE_MARKET_CONFIRM_KPI_OBS_DICT",
+                        "FORGE_MARKET_CONFIRM_INGEST_ARTIFACT_STATUS_DICT",
+                        "FORGE_MARKET_CONFIRM_EXPAND_TEXT_DROPS",
+                        "FORGE_MARKET_CONFIRM_STOCK_PRICES_TICKER_DROP",
+                        "FORGE_MARKET_CONFIRM_KPI_OBS_TEXT_DROP",
+                        "FORGE_MARKET_CONFIRM_RULE_PACK_DROP",
+                        "FORGE_MARKET_CONFIRM_STOCK_PRICES_DROP",
+                        "FORGE_MARKET_CONFIRM_DUPLICATE_TABLE_DROP",
+                        "FORGE_MARKET_CONFIRM_ISSUER_FACTS_DROP",
+                        "FORGE_MARKET_CONFIRM_ARCHIVE_DROP",
+                    ):
+                        _confirm_flags += ["-e", f"{_cf}=1"]
                     if _has_docker:
                         proc = subprocess.run(
                             [
@@ -3241,6 +3267,7 @@ class FleetHandler(BaseHTTPRequestHandler):
                                 "-e", f"FORGE_MARKET_PROD_DATABASE_URL={prod_url}",
                                 "-e", f"FORGE_MARKET_DEV_DATABASE_URL={dev_url}",
                                 "-e", "PYTHONPATH=/fm_root/src",
+                            ] + _confirm_flags + [
                                 "python:3.12-slim",
                                 "bash", "-c",
                                 "pip install -q 'psycopg[binary]' pyyaml && python3 -m forge_market.operator.dev_subset",
@@ -3252,6 +3279,29 @@ class FleetHandler(BaseHTTPRequestHandler):
                         env["PYTHONPATH"] = str(root / "src")
                         env["FORGE_MARKET_PROD_DATABASE_URL"] = prod_url
                         env["FORGE_MARKET_DEV_DATABASE_URL"] = dev_url
+                        for _cf in (
+                            "FORGE_MARKET_CONFIRM_BARS_V2_DROP",
+                            "FORGE_MARKET_CONFIRM_COVERAGE_V2_DROP",
+                            "FORGE_MARKET_CONFIRM_OBS_DICTIONARY",
+                            "FORGE_MARKET_CONFIRM_ATTR_V3_DROP",
+                            "FORGE_MARKET_CONFIRM_DICTIONARY_DROPS",
+                            "FORGE_MARKET_CONFIRM_LEGACY_ROLLUP_DROP",
+                            "FORGE_MARKET_CONFIRM_NARRATIVE_LLM_STATUS_DICT",
+                            "FORGE_MARKET_CONFIRM_FILINGS_FORM_DICT",
+                            "FORGE_MARKET_CONFIRM_NARRATIVE_OBS_DICT",
+                            "FORGE_MARKET_CONFIRM_STOCK_PRICES_TICKER_ID",
+                            "FORGE_MARKET_CONFIRM_KPI_OBS_DICT",
+                            "FORGE_MARKET_CONFIRM_INGEST_ARTIFACT_STATUS_DICT",
+                            "FORGE_MARKET_CONFIRM_EXPAND_TEXT_DROPS",
+                            "FORGE_MARKET_CONFIRM_STOCK_PRICES_TICKER_DROP",
+                            "FORGE_MARKET_CONFIRM_KPI_OBS_TEXT_DROP",
+                            "FORGE_MARKET_CONFIRM_RULE_PACK_DROP",
+                            "FORGE_MARKET_CONFIRM_STOCK_PRICES_DROP",
+                            "FORGE_MARKET_CONFIRM_DUPLICATE_TABLE_DROP",
+                            "FORGE_MARKET_CONFIRM_ISSUER_FACTS_DROP",
+                            "FORGE_MARKET_CONFIRM_ARCHIVE_DROP",
+                        ):
+                            env[_cf] = "1"
                         proc = subprocess.run(
                             ["python3", "-m", "forge_market.operator.dev_subset"],
                             cwd=str(root), env=env,
