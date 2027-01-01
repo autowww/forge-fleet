@@ -3157,25 +3157,54 @@ class FleetHandler(BaseHTTPRequestHandler):
             if root is None:
                 self._send(400, {"ok": False, "error": "forge_market_root_missing"})
                 return
-            env = os.environ.copy()
-            env["PYTHONPATH"] = str(root / "src")
-            env["FORGE_MARKET_PROD_DATABASE_URL"] = str(
+            prod_url = str(
                 (body or {}).get("prod_url")
                 or "postgresql://forge_market:forge_market_dev@127.0.0.1:15432/forge_market"
             )
-            env["FORGE_MARKET_DEV_DATABASE_URL"] = str(
+            dev_url = str(
                 (body or {}).get("dev_url")
                 or "postgresql://forge_market:forge_market_dev@127.0.0.1:15433/forge_market"
             )
-            proc = subprocess.run(
-                ["python3", "-m", "forge_market.operator.dev_subset"],
-                cwd=str(root),
-                env=env,
-                capture_output=True,
-                text=True,
-                timeout=3600,
-                check=False,
+            # Prefer running inside the PROD market-app container where psycopg is
+            # already installed.  The container reaches the host Postgres ports via
+            # host.docker.internal; rewrite 127.0.0.1 in the URLs accordingly.
+            _container = str(
+                (body or {}).get("app_container") or "forge-market-app-prod"
             )
+            _has_docker = (
+                subprocess.run(
+                    ["docker", "inspect", "--format", "{{.State.Running}}", _container],
+                    capture_output=True, text=True, timeout=10, check=False,
+                ).stdout.strip() == "true"
+            )
+            if _has_docker:
+                _host_prod_url = prod_url.replace("127.0.0.1", "host.docker.internal").replace("localhost", "host.docker.internal")
+                _host_dev_url = dev_url.replace("127.0.0.1", "host.docker.internal").replace("localhost", "host.docker.internal")
+                proc = subprocess.run(
+                    [
+                        "docker", "exec",
+                        "-e", f"FORGE_MARKET_PROD_DATABASE_URL={_host_prod_url}",
+                        "-e", f"FORGE_MARKET_DEV_DATABASE_URL={_host_dev_url}",
+                        "-e", f"PYTHONPATH=/app/src",
+                        _container,
+                        "python3", "-m", "forge_market.operator.dev_subset",
+                    ],
+                    capture_output=True, text=True, timeout=3600, check=False,
+                )
+            else:
+                env = os.environ.copy()
+                env["PYTHONPATH"] = str(root / "src")
+                env["FORGE_MARKET_PROD_DATABASE_URL"] = prod_url
+                env["FORGE_MARKET_DEV_DATABASE_URL"] = dev_url
+                proc = subprocess.run(
+                    ["python3", "-m", "forge_market.operator.dev_subset"],
+                    cwd=str(root),
+                    env=env,
+                    capture_output=True,
+                    text=True,
+                    timeout=3600,
+                    check=False,
+                )
             payload: dict[str, Any]
             try:
                 payload = json.loads(proc.stdout.strip().splitlines()[-1]) if proc.stdout.strip() else {}
