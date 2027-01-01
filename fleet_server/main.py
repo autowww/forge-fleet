@@ -3165,29 +3165,28 @@ class FleetHandler(BaseHTTPRequestHandler):
                 (body or {}).get("dev_url")
                 or "postgresql://forge_market:forge_market_dev@127.0.0.1:15433/forge_market"
             )
-            # Run the subset script in a one-off container with --network=host so
-            # that 127.0.0.1:15432 (PROD) and 127.0.0.1:15433 (DEV) are reachable,
-            # even though the Postgres ports are published as 127.0.0.1-only.
-            # Fall back to the host python3 when Docker is unavailable.
-            _app_image = str(
-                (body or {}).get("app_image") or os.environ.get("FORGE_MARKET_APP_IMAGE") or "forge-market-app:studio"
-            )
-            _has_image = (
+            # Run the subset script in a one-off python:3.12-slim container with
+            # --network=host (so 127.0.0.1:15432/15433 are reachable) and the
+            # forge-market src mounted read-only from the host.  Installs psycopg
+            # on first run (~5 s); avoids any dependency on the app image version.
+            _has_docker = (
                 subprocess.run(
-                    ["docker", "image", "inspect", "--format", "{{.Id}}", _app_image],
+                    ["docker", "info"],
                     capture_output=True, text=True, timeout=10, check=False,
                 ).returncode == 0
             )
-            if _has_image:
+            if _has_docker:
                 proc = subprocess.run(
                     [
                         "docker", "run", "--rm",
                         "--network", "host",
+                        "-v", f"{root}/src:/fm_src:ro",
                         "-e", f"FORGE_MARKET_PROD_DATABASE_URL={prod_url}",
                         "-e", f"FORGE_MARKET_DEV_DATABASE_URL={dev_url}",
-                        "-e", "PYTHONPATH=/app/src",
-                        _app_image,
-                        "python3", "-m", "forge_market.operator.dev_subset",
+                        "-e", "PYTHONPATH=/fm_src",
+                        "python:3.12-slim",
+                        "bash", "-c",
+                        "pip install -q 'psycopg[binary]' && python3 -m forge_market.operator.dev_subset",
                     ],
                     capture_output=True, text=True, timeout=3600, check=False,
                 )
