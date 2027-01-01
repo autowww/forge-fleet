@@ -168,6 +168,7 @@ def client_handshake_request(host: str, path: str, secret: str) -> tuple[bytes, 
         f"Sec-WebSocket-Key: {key}\r\n"
         "Sec-WebSocket-Version: 13\r\n"
         f"Authorization: Bearer {secret}\r\n"
+        f"X-Forge-Pg-Relay: {secret}\r\n"
         "\r\n"
     )
     return req.encode("ascii"), key

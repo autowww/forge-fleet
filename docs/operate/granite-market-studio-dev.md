@@ -17,7 +17,7 @@ DEV Market Studio (UI + API) runs on **Mercury**. Granite keeps PROD and the DEV
 | Gateway host | `granite.forgedc.net` | `mercury.forgedc.net` |
 | Volumes | `forge_market_studio_*` | appdata on Mercury; pgdata on Granite |
 
-Mercury reaches Granite DEV Postgres through the Fleet WebSocket relay `wss://granite.forgedc.net/pg-relay`. Postgres stays bound to Granite loopback.
+Mercury reaches Granite DEV Postgres through the Fleet WebSocket relay `wss://granite.forgedc.net/pg-relay`. The client sends the relay secret in `X-Forge-Pg-Relay` because the public Caddy edge replaces `Authorization` with the Fleet bearer. Postgres stays bound to Granite loopback.
 
 ## Postgres relay
 

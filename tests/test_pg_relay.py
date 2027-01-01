@@ -23,6 +23,15 @@ def secret_path_mode(data_dir: Path) -> int:
     return pg_relay.secret_path(data_dir).stat().st_mode & 0o777
 
 
+def test_presented_secret_prefers_relay_header() -> None:
+    headers = {
+        "Authorization": "Bearer fleet-injected",
+        "X-Forge-Pg-Relay": "fpr_relay_secret",
+    }
+    assert pg_relay.presented_secret(headers) == "fpr_relay_secret"
+    assert pg_relay.presented_secret({"Authorization": "Bearer fpr_direct"}) == "fpr_direct"
+
+
 def test_rotate_secret_returns_once(tmp_path: Path) -> None:
     pg_relay.start(tmp_path)
     code, out = pg_relay.handle_admin(tmp_path, "POST", {"action": "rotate_secret"})

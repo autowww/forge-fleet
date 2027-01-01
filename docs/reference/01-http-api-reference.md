@@ -73,7 +73,7 @@ Feature docs (details beyond this table): [CONTAINER-TEMPLATES.md](../build-201/
 | POST | `/v1/admin/forge-market-studio-rollout` | bearer | Queue Forge Market Studio rollout (schema migrate gate, backup verify). |
 | GET | `/v1/admin/forge-market-studio-rollout-log` | bearer | Tail Market Studio rollout log. |
 | GET | `/v1/admin/forge-market-studio-rollout-contract` | bearer | Rollout contract JSON (steps, env, paths). |
-| GET | `/pg-relay` | relay secret | WebSocket bridge from Mercury DEV to Granite loopback Postgres `:15433`. Requires `Authorization: Bearer <relay secret>`. |
+| GET | `/pg-relay` | relay secret | WebSocket bridge from Mercury DEV to Granite loopback Postgres `:15433`. Requires `X-Forge-Pg-Relay: <relay secret>` (preferred on the public Caddy path) or `Authorization: Bearer <relay secret>`. |
 | GET | `/v1/admin/forge-market-dev-pg-relay` | bearer | DEV Postgres relay status. Never returns the shared secret. |
 | POST | `/v1/admin/forge-market-dev-pg-relay` | bearer | `{"action":"start"|"stop"|"probe"|"rotate_secret"}`. `rotate_secret` returns the new secret once. |
 | POST | `/v1/admin/forge-market-dev-subset` | bearer | Copy semiconductors + 2-year prod rows into Granite DEV Postgres and migrate to schema head. |
