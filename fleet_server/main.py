@@ -3180,13 +3180,12 @@ class FleetHandler(BaseHTTPRequestHandler):
                     [
                         "docker", "run", "--rm",
                         "--network", "host",
-                        "-v", f"{root}/src:/fm_src:ro",
+                        "-v", f"{root}:/fm:ro",
                         "-e", f"FORGE_MARKET_PROD_DATABASE_URL={prod_url}",
                         "-e", f"FORGE_MARKET_DEV_DATABASE_URL={dev_url}",
-                        "-e", "PYTHONPATH=/fm_src",
                         "python:3.12-slim",
                         "bash", "-c",
-                        "pip install -q 'psycopg[binary]' && python3 -m forge_market.operator.dev_subset",
+                        "pip install -q -e /fm && python3 -m forge_market.operator.dev_subset",
                     ],
                     capture_output=True, text=True, timeout=3600, check=False,
                 )
