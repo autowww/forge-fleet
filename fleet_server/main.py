@@ -1564,6 +1564,19 @@ class FleetHandler(BaseHTTPRequestHandler):
             data_dir_p = Path(str(getattr(self.server, "fleet_data_dir", ".") or ".")).resolve()
             self._send(200, pg_relay.status(data_dir_p))
             return
+        if path == "/v1/admin/forge-market-dev-subset/status":
+            if not self._auth_ok():
+                self._send_unauthorized()
+                return
+            _status_file = Path.home() / ".local" / "state" / "forge-fleet" / "dev-subset-status.json"
+            if not _status_file.exists():
+                self._send(404, {"ok": False, "error": "no_subset_job"})
+            else:
+                try:
+                    self._send(200, json.loads(_status_file.read_text()))
+                except Exception:
+                    self._send(500, {"ok": False, "error": "status_read_error"})
+            return
         if path == "/v1/admin/forge-market-pattern-rollups-backfill-log":
             self._send(200, forge_market_pattern_rollups_backfill.read_backfill_log())
             return
