@@ -167,6 +167,11 @@ def test_nested_partitions_roll_up() -> None:
     assert _snapshot(children=[child("gone", "p1")])["observations"]["rollup_mismatches"]["value"] == 2
 
 
+def test_children_query_skips_partition_indexes() -> None:
+    # pg_inherits also links partition indexes to their parent index; those are not tables.
+    assert "cc.relkind IN ('r', 'p', 'f')" in CATALOG_SQL["children"]
+
+
 def test_collector_records_denied_sections() -> None:
     names = {sql: name for name, sql in CATALOG_SQL.items()}
     rows = {

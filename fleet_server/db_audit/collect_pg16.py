@@ -36,6 +36,7 @@ CATALOG_SQL = {
         JOIN pg_namespace cn ON cn.oid = cc.relnamespace
         JOIN pg_class pc ON pc.oid = i.inhparent
         JOIN pg_namespace pn ON pn.oid = pc.relnamespace
+        WHERE cc.relkind IN ('r', 'p', 'f')
         ORDER BY 1, 2, 3, 4
     """,
     "columns": """
