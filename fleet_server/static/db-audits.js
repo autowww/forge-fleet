@@ -17,6 +17,10 @@
  *  GET  /v1/admin/db-audits/runs/{id}/export                → raw export blob
  *  POST /v1/admin/db-audits/findings/{id}/disposition       → record disposition
  *  POST /v1/admin/db-audits/targets                         → enroll target
+ *  GET  /v1/admin/db-audits/schemas[/diff]                  → schema versions and changes
+ *  POST /v1/admin/db-audits/schemas/approve                 → approve a baseline version
+ *  GET  /v1/admin/db-audits/ai                              → models, usage, reviews
+ *  POST /v1/admin/db-audits/ai/settings | ai/reviews        → preference or key, start a review
  */
 
 (function () {
@@ -31,6 +35,9 @@
     results:        [],         // all results from current run (post-filter source)
     runs:           null,       // history list; null = not yet loaded
     catalog:        null,       // catalog array; null = not yet loaded
+    schemas:        null,       // schema version registries
+    ai:             null,       // AI review state
+    aiTimer:        null,
     filterStatus:   "all",
     filterLevel:    "all",
     page:           1,
@@ -367,6 +374,15 @@
       html += "</ul>";
     }
 
+    if (t.indexes && t.indexes.length) {
+      html += '<h6 class="small fw-semibold text-uppercase text-body-secondary mb-2">Indexes (' + t.indexes.length + ")</h6>"
+        + '<div class="table-responsive mb-3" style="max-height:200px"><table class="table table-sm mb-0 small"><thead><tr><th>Index</th><th>Definition</th><th>Size</th><th>Scans</th></tr></thead><tbody>'
+        + t.indexes.map(function (i) {
+            return '<tr><td class="fleet-mono text-break">' + esc(i.name) + (i.unique ? ' <span class="badge text-bg-secondary">unique</span>' : "") + (i.valid ? "" : ' <span class="badge text-bg-danger">invalid</span>')
+              + '</td><td class="fleet-mono text-body-secondary">' + esc(i.cols) + "</td><td>" + esc(fmtBytes(i.bytes)) + "</td><td>" + esc(Number(i.scans).toLocaleString()) + "</td></tr>";
+          }).join("") + "</tbody></table></div>";
+    }
+
     /* Columns */
     var pkSet = {}; (t.pk || []).forEach(function (c) { pkSet[c] = true; });
     var fkSet = {}; (t.fk_cols || []).forEach(function (c) { fkSet[c] = true; });
@@ -447,7 +463,7 @@
     var receipt = entry.receipt;
     var schema  = receipt && (receipt.payload || {}).schema;
     var tgt     = (receipt && (receipt.payload || {}).target) || {};
-    var isDb    = !subjectId.startsWith("fleet.") && !subjectId.startsWith("node.") && !subjectId.startsWith("node:");
+    var isDb    = isDatabase(subjectId);
 
     /* header */
     var ragStr  = computeRAG(results);
@@ -479,6 +495,7 @@
 
     /* For database subjects: show Table Relationship Flowchart + Searchable Table List first */
     if (isDb) {
+      html += '<div id="fleet-db-schema-version" class="border rounded p-2 mb-3 small"><span class="text-body-secondary">Loading schema version…</span></div>';
       html += '<h4 class="small fw-semibold text-body-secondary text-uppercase mb-2" style="letter-spacing:.05em;font-size:.7rem">Schema map</h4>';
       html += '<div id="fleet-db-schema-map">' + (schema && (schema.tables || []).length ? ""
         : '<p class="small text-body-secondary mb-2">No tables in this run yet. Select <strong>Run cluster audit</strong> to collect them.</p>') + "</div>";
@@ -500,6 +517,7 @@
     html += renderRuleCanvas(results);
 
     detail.innerHTML = html;
+    if (isDb) renderVersionStrip(subjectId);
 
     /* Wire table node & table row clicks → table popup modal */
     function bindTableClicks(root) {
@@ -554,6 +572,217 @@
     });
   }
 
+  /* ─── Schema versions ───────────────────────────────────────── */
+  function isDatabase(s) { return !/^(fleet|node|peer|baseline)[.:]/.test(s); }
+  function versionLabel(v) { return v && v.seq ? "v" + v.seq + " · " + String(v.fingerprint || "").slice(0, 8) : "—"; }
+  function runPublic() { return (_s.run && _s.run.run) || {}; }
+  function plural(n, word) { return n + " " + word + (n === 1 ? "" : "s"); }
+
+  function ledgerText(ledger) {
+    if (!ledger || !ledger.state) return "";
+    if (ledger.state === "ok") return "Migration " + ledger.version;
+    return ledger.state === "denied" ? "Migration number not readable by the audit role" : "No migration number";
+  }
+
+  function changesHtml(items, total) {
+    if (!items.length) return '<p class="mb-0 mt-2">No structural changes.</p>';
+    return '<ul class="list-unstyled mb-0 mt-2 overflow-auto" style="max-height:220px">' + items.map(function (c) {
+      var tone = { added: "success", removed: "danger", changed: "warning" }[c.op] || "secondary";
+      return '<li class="mb-1"><span class="badge text-bg-' + tone + ' me-1">' + esc(c.op) + "</span>" + esc(c.kind)
+        + ' <code>' + esc(c.table) + "</code> " + esc(c.detail) + "</li>";
+    }).join("") + "</ul>" + (total > items.length ? '<p class="mb-0">Showing ' + items.length + " of " + total + ".</p>" : "");
+  }
+
+  function loadSchemas(force) {
+    if (_s.schemas && !force) return Promise.resolve(_s.schemas);
+    return apiFetch("/v1/admin/db-audits/schemas").then(function (d) { _s.schemas = d.schemas || []; return _s.schemas; });
+  }
+
+  function renderVersionStrip(subjectId) {
+    var box = el("fleet-db-schema-version");
+    if (!box) return;
+    var bound = (((runPublic().summary || {}).schema_versions) || {})[subjectId];
+    if (!bound) {
+      box.innerHTML = '<p class="mb-0 text-body-secondary">This run has no schema version. Run a new audit; if it stays empty, part of the structure could not be read.</p>';
+      return;
+    }
+    loadSchemas().then(function (all) {
+      if (!box.isConnected) return;
+      var reg = all.find(function (x) { return x.target === subjectId; }) || { versions: [] };
+      var row = reg.versions.find(function (x) { return x.seq === bound.seq; }) || {};
+      var base = reg.approved;
+      var options = function (chosen) {
+        return reg.versions.slice().reverse().map(function (v) {
+          return '<option value="' + v.seq + '"' + (v.seq === chosen ? " selected" : "") + ">v" + v.seq + " · " + esc(fmtTs(v.first_seen)) + "</option>";
+        }).join("");
+      };
+      var facts = ["First seen " + fmtTs(row.first_seen), ledgerText(bound.ledger)];
+      if (row.previous) facts.push(plural(row.changes || 0, "change") + " from v" + row.previous);
+      var drift = !base ? '<span class="badge text-bg-secondary">No approved baseline</span>'
+        : base.seq === bound.seq ? '<span class="badge text-bg-success">Approved baseline</span>'
+        : '<span class="badge text-bg-warning">Differs from baseline v' + base.seq + "</span>";
+      box.innerHTML = '<div class="d-flex flex-wrap align-items-center gap-2">'
+        + '<strong class="fleet-mono" title="' + esc(bound.fingerprint) + '">Schema ' + esc(versionLabel(bound)) + "</strong>" + drift
+        + '<span class="text-body-secondary">' + esc(facts.filter(Boolean).join(" · ")) + "</span>"
+        + (base && base.seq === bound.seq ? "" : '<button type="button" class="btn btn-sm btn-outline-secondary ms-auto" data-version-act="approve-open">Approve as baseline</button>')
+        + "</div>"
+        + '<form class="d-none input-group input-group-sm mt-2" data-version-form><input class="form-control" name="reason" maxlength="400" required aria-label="Reason" placeholder="Why is this version correct?">'
+        + '<button class="btn btn-primary">Approve v' + bound.seq + "</button></form>"
+        + (reg.versions.length > 1 ? '<div class="d-flex flex-wrap align-items-center gap-2 mt-2"><label class="d-flex align-items-center gap-1">From <select class="form-select form-select-sm" data-version-from>' + options((base && base.seq !== bound.seq) ? base.seq : (row.previous || reg.versions[0].seq))
+          + '</select></label><label class="d-flex align-items-center gap-1">to <select class="form-select form-select-sm" data-version-to>' + options(bound.seq)
+          + '</select></label><button type="button" class="btn btn-sm btn-outline-secondary" data-version-act="compare">Compare</button></div>' : "")
+        + '<div data-version-out aria-live="polite"></div>';
+      var out = box.querySelector("[data-version-out]");
+      var form = box.querySelector("[data-version-form]");
+      function fail(e) { out.innerHTML = '<p class="text-danger mb-0 mt-2">' + esc(e.message) + "</p>"; }
+      box.querySelectorAll("[data-version-act]").forEach(function (btn) {
+        btn.addEventListener("click", function () {
+          if (btn.dataset.versionAct === "approve-open") { form.classList.remove("d-none"); form.reason.focus(); return; }
+          out.innerHTML = '<p class="text-body-secondary mb-0 mt-2">Comparing…</p>';
+          apiFetch("/v1/admin/db-audits/schemas/diff?target=" + encodeURIComponent(subjectId)
+            + "&from=" + box.querySelector("[data-version-from]").value + "&to=" + box.querySelector("[data-version-to]").value)
+            .then(function (d) { out.innerHTML = changesHtml(d.changes, d.count); }).catch(fail);
+        });
+      });
+      form.addEventListener("submit", function (e) {
+        e.preventDefault();
+        apiFetch("/v1/admin/db-audits/schemas/approve", { method: "POST",
+          body: JSON.stringify({ target: subjectId, version: bound.seq, reason: form.reason.value }) })
+          .then(function () { return loadSchemas(true); })
+          .then(function () { renderVersionStrip(subjectId); }).catch(fail);
+      });
+    }).catch(function (e) { box.textContent = "Could not load schema versions: " + e.message; });
+  }
+
+  /* ─── AI review ─────────────────────────────────────────────── */
+  var AI_ERRORS = {
+    ai_not_configured: "Add an Open WebUI API key in AI review first.",
+    key_rejected: "Open WebUI rejected the API key.", limited: "The model reached its usage limit.",
+    invalid: "The answer did not follow the required format.", unreachable: "Open WebUI could not be reached.",
+    timeout: "The model took too long.", interrupted: "Fleet restarted during the review.", model_error: "The model returned an error."
+  };
+  function aiError(code) { return AI_ERRORS[code] || String(code || "unknown error").replace(/_/g, " "); }
+  function reviewable(r) { return r.status === "FINDING" && (r.ai_route === "decision" || r.ai_route === "conflict"); }
+  function providerName(id) {
+    var p = ((_s.ai || {}).providers || []).find(function (x) { return x.id === id; });
+    return p ? p.label : id;
+  }
+  function reviewFor(r) {
+    var print = (r.schema_version || {}).fingerprint || null;
+    return ((_s.ai || {}).reviews || []).find(function (x) {
+      return x.rule === r.rule && x.subject === r.subject && ((x.schema_version || {}).fingerprint || null) === print;
+    });
+  }
+
+  function reviewHtml(v) {
+    if (v.state === "running") return '<p class="mb-0"><span class="spinner-border spinner-border-sm me-1" aria-hidden="true"></span>Waiting for an answer…</p>';
+    if (v.state !== "done") return '<p class="mb-0 text-danger">No answer. ' + esc(aiError(v.error)) + "</p>";
+    var a = v.advice, p = v.packet;
+    var opt = function (id) { return p.options[id] || (id === "hold" ? "Hold, the facts are not enough" : "None"); };
+    return '<p class="mb-1"><strong>' + esc(opt(a.choice)) + "</strong></p><p class=\"mb-1\">" + esc(a.rationale) + "</p>"
+      + '<p class="mb-1"><span class="text-body-secondary">Uncertain:</span> ' + esc(a.uncertainty) + "</p>"
+      + '<p class="mb-1"><span class="text-body-secondary">Alternative:</span> ' + esc(opt(a.alternative)) + "</p>"
+      + '<p class="mb-1"><span class="text-body-secondary">Next check:</span> ' + esc(p.allowed_checks[a.next_check] || a.next_check) + "</p>"
+      + '<p class="mb-1"><span class="text-body-secondary">Based on:</span> ' + esc(a.refs.map(function (f) { return p.facts[f] || f; }).join("; ")) + "</p>"
+      + '<p class="mb-0 text-body-secondary">' + esc(providerName(v.provider) + " · " + fmtTs(v.finished)
+        + (v.schema_version ? " · schema " + versionLabel(v.schema_version) : "")) + "</p>";
+  }
+
+  function loadAi() {
+    return apiFetch("/v1/admin/db-audits/ai").then(function (d) { setAi(d); return d; });
+  }
+  function setAi(d) {
+    _s.ai = d;
+    renderAi();
+    renderDrawerAi();
+    clearTimeout(_s.aiTimer);
+    if (d.reviews.some(function (x) { return x.state === "running"; })) {
+      _s.aiTimer = setTimeout(function () { loadAi().catch(function () {}); }, 5000);
+    }
+  }
+  function saveAi(body) {
+    return apiFetch("/v1/admin/db-audits/ai/settings", { method: "POST", body: JSON.stringify(body) }).then(setAi)
+      .catch(function (e) { showError("Could not save AI settings: " + aiError(e.message)); });
+  }
+  function askAi(list, force) {
+    showError(null);
+    return list.reduce(function (chain, r) {
+      return chain.then(function () {
+        return apiFetch("/v1/admin/db-audits/ai/reviews", { method: "POST",
+          body: JSON.stringify({ run_id: runPublic().id, rule: r.rule, subject: r.subject, force: !!force }) });
+      });
+    }, Promise.resolve()).then(loadAi);
+  }
+
+  function renderAi() {
+    var box = el("fleet-db-audit-ai-body"), ai = _s.ai;
+    if (!box || !ai || _s.mode !== "ai") return;
+    var typed = el("fleet-db-ai-key");
+    if (typed && (typed.value || document.activeElement === typed)) { /* keep a key being typed */
+      var list = el("fleet-db-ai-findings");
+      if (list) list.innerHTML = aiFindingsHtml();
+      return;
+    }
+    var now = Date.now() / 1000;
+    var names = { auto: "Automatic", gpt: "Prefer ChatGPT", gemini: "Prefer Gemini" };
+    var source = { environment: "Key set in the Fleet environment", saved: "Key saved", none: "No API key yet" }[ai.key_source];
+    box.innerHTML = '<div class="row g-3 mb-3"><div class="col-lg-7"><section class="card border-secondary-subtle h-100"><div class="card-body small">'
+      + '<h4 class="h6">Models</h4><div class="btn-group btn-group-sm mb-2" role="group" aria-label="Model preference">'
+      + Object.keys(names).map(function (k) {
+          var on = ai.preference === k;
+          return '<button type="button" class="btn ' + (on ? "btn-secondary active" : "btn-outline-secondary") + '" aria-pressed="' + on + '" data-ai-pref="' + k + '">' + names[k] + "</button>";
+        }).join("") + "</div>"
+      + '<p class="text-body-secondary">' + (ai.preference === "auto"
+          ? "Each review goes to the model that is available, least busy and least used today. Next: " + esc(providerName(ai.next)) + "."
+          : "The other model is used only when this one fails or reaches its limit.") + "</p>"
+      + '<div class="table-responsive"><table class="table table-sm mb-0"><thead><tr><th>Model</th><th>State</th><th>Requests, 24 h</th><th>Failed, 1 h</th></tr></thead><tbody>'
+      + ai.providers.map(function (p) {
+          var state = !ai.configured ? "Needs a key" : p.cooldown_until > now ? "Limited until " + fmtTs(p.cooldown_until) : p.running ? "Working" : p.last_used ? "Ready" : "Not used yet";
+          return "<tr><td>" + esc(p.label) + ' <span class="text-body-secondary fleet-mono">' + esc(p.model) + "</span></td><td>" + esc(state) + "</td><td>" + p.used_24h + "</td><td>" + p.failed_1h + "</td></tr>";
+        }).join("") + "</tbody></table></div></div></section></div>"
+      + '<div class="col-lg-5"><section class="card border-secondary-subtle h-100"><div class="card-body small"><h4 class="h6">Open WebUI access</h4><p class="mb-2">'
+      + '<span class="badge text-bg-' + (ai.configured ? "success" : "warning") + '">' + esc(source) + "</span></p>"
+      + (ai.key_source === "environment" ? "" : '<p class="text-body-secondary mb-2">Create a key in Open WebUI under Settings, Account, API keys. It is stored on the Fleet host and never shown again.</p>'
+        + '<form id="fleet-db-ai-key-form" class="input-group input-group-sm"><input type="password" class="form-control" id="fleet-db-ai-key" autocomplete="off" aria-label="Open WebUI API key" placeholder="' + (ai.configured ? "Replace the key" : "API key") + '"><button class="btn btn-primary">Save</button>'
+        + (ai.configured ? '<button type="button" class="btn btn-outline-danger" data-ai-clear>Remove</button>' : "") + "</form>")
+      + '</div></section></div></div><div id="fleet-db-ai-findings">' + aiFindingsHtml() + "</div>";
+  }
+
+  function aiFindingsHtml() {
+    var rows = (_s.results || []).filter(reviewable), ai = _s.ai;
+    var open = rows.filter(function (r) { var v = reviewFor(r); return !v || v.state === "failed"; });
+    return '<section class="card border-secondary-subtle"><div class="card-body small"><div class="fleet-console-toolbar mb-2"><h4 class="h6 mb-0">Findings open to review (' + rows.length + ")</h4>"
+      + '<button type="button" class="btn btn-sm btn-primary" data-ai-all' + (ai.configured && open.length ? "" : " disabled") + ">Review " + open.length + " without an answer</button></div>"
+      + '<p class="text-body-secondary">The rule catalog decides which findings may be reviewed. Critical P0 findings never are.</p>'
+      + (rows.length ? rows.map(function (r) {
+          var v = reviewFor(r);
+          return '<div class="border-top py-2"><div class="d-flex flex-wrap align-items-center gap-2 mb-1">' + levelBadge(r.level) + "<code>" + esc(r.rule) + "</code><span>" + esc(r.subject) + "</span>"
+            + '<span class="text-body-secondary">value ' + esc(r.value) + (r.schema_version ? " · schema " + esc(versionLabel(r.schema_version)) : "") + "</span>"
+            + '<button type="button" class="btn btn-sm btn-outline-secondary ms-auto" data-ai-ask="' + esc(r.rule + ":" + r.subject) + '"' + (!ai.configured || (v && v.state === "running") ? " disabled" : "") + ">" + (v ? "Ask again" : "Ask AI") + "</button></div>"
+            + (v ? reviewHtml(v) : '<span class="text-body-secondary">' + esc(r.proposal || "") + "</span>") + "</div>";
+        }).join("") : '<p class="mb-0">No finding in this run can be reviewed.</p>') + "</div></section>";
+  }
+
+  function findResult(id) {
+    return (_s.results || []).find(function (r) { return r.rule + ":" + r.subject === id; });
+  }
+
+  function renderDrawerAi() {
+    var box = el("fleet-db-drawer-ai");
+    var r = box && findResult(box.dataset.for);
+    if (!r || !_s.ai) return;
+    var v = reviewFor(r);
+    box.innerHTML = (v ? reviewHtml(v) : "")
+      + (_s.ai.configured ? (v && v.state === "running" ? "" : '<button type="button" class="btn btn-sm btn-outline-secondary mt-2" data-ai-ask="' + esc(box.dataset.for) + '">' + (v ? "Ask again" : "Ask AI") + "</button>")
+        : '<p class="mb-0 text-body-secondary">' + esc(AI_ERRORS.ai_not_configured) + "</p>");
+  }
+
+  function objectsHtml(r) {
+    if (!r.objects || !r.objects.length) return "";
+    return '<h6 class="small fw-semibold">Affected objects (' + r.objects.length + ')</h6><ul class="list-unstyled small mb-3 overflow-auto" style="max-height:220px">'
+      + r.objects.map(function (o) { return '<li class="mb-1"><code>' + esc(o.table) + "</code> " + esc(o.detail) + "</li>"; }).join("") + "</ul>";
+  }
+
   /* Populate the left sidebar with subject buttons */
   function renderSchema(results, overview) {
     var sidebarEl = el("fleet-db-audit-schema-subject-list");
@@ -574,7 +803,7 @@
     /* sort: databases first, then instances, then cluster */
     subjects.sort(function (a, b) {
       var layerOf = function(s) {
-        if (s === "fleet.cluster" || s.startsWith("fleet.")) return 2;
+        if (s.startsWith("fleet.") || s.startsWith("baseline.")) return 2;
         if (s.startsWith("node.") || s.startsWith("node:") || s.startsWith("peer.")) return 1;
         return 0;
       };
@@ -596,12 +825,12 @@
     }).join("");
 
     if (metaEl) {
-      var dbSubjects = subjects.filter(function(s) { return !s.startsWith("fleet.") && !s.startsWith("node.") && !s.startsWith("node:"); });
+      var dbSubjects = subjects.filter(isDatabase);
       metaEl.textContent = subjects.length + " subjects" + (dbSubjects.length ? " · " + dbSubjects.length + " databases" : "");
     }
 
     /* auto-select first DB subject */
-    var firstDb = subjects.find(function(s) { return !s.startsWith("fleet.") && !s.startsWith("node.") && !s.startsWith("node:"); })
+    var firstDb = subjects.find(isDatabase)
       || subjects[0];
     if (firstDb) selectSchemaSubject(firstDb);
   }
@@ -804,7 +1033,7 @@
     var slice = rows.slice(start, start + _s.pageSize);
 
     if (!slice.length) {
-      tbody.innerHTML = '<tr><td colspan="6" class="text-body-secondary small">No findings match the current filter.</td></tr>';
+      tbody.innerHTML = '<tr><td colspan="7" class="text-body-secondary small">No findings match the current filter.</td></tr>';
       if (pager) pager.classList.add("d-none");
       return;
     }
@@ -816,6 +1045,7 @@
         + "<td>" + statusChip(r.status)  + "</td>"
         + "<td class=\"fleet-mono small\">" + esc(r.rule || "—")     + "</td>"
         + "<td class=\"fleet-mono small text-break\">" + esc(r.subject || "—") + "</td>"
+        + "<td class=\"fleet-mono small text-nowrap\">" + esc(r.schema_version ? "v" + r.schema_version.seq : "—") + "</td>"
         + "<td class=\"small\">"  + esc(r.value != null ? r.value : "—")    + "</td>"
         + "<td class=\"small text-body-secondary\">" + esc(r.proposal || "") + "</td>"
         + "</tr>";
@@ -934,11 +1164,16 @@
         + "<dt class=\"col-sm-4\">Subject</dt><dd class=\"col-sm-8 fleet-mono\">" + esc(r.subject || "—") + "</dd>"
         + "<dt class=\"col-sm-4\">Level</dt><dd class=\"col-sm-8\">" + levelBadge(r.level) + "</dd>"
         + "<dt class=\"col-sm-4\">Status</dt><dd class=\"col-sm-8\">" + statusChip(r.status) + "</dd>"
+        + (r.schema_version ? "<dt class=\"col-sm-4\">Schema</dt><dd class=\"col-sm-8 fleet-mono\">" + esc(versionLabel(r.schema_version)) + "</dd>" : "")
+        + (r.reason ? "<dt class=\"col-sm-4\">Reason</dt><dd class=\"col-sm-8\">" + esc(String(r.reason).replace(/_/g, " ")) + "</dd>" : "")
         + (r.value  != null ? "<dt class=\"col-sm-4\">Value</dt><dd class=\"col-sm-8 fleet-mono\">" + esc(r.value) + "</dd>" : "")
         + (r.predicate ? "<dt class=\"col-sm-4\">Predicate</dt><dd class=\"col-sm-8 fleet-mono\">" + esc(r.predicate) + "</dd>" : "")
         + (r.proposal ? "<dt class=\"col-sm-4\">Proposal</dt><dd class=\"col-sm-8\">" + esc(r.proposal) + "</dd>" : "")
         + (r.source   ? "<dt class=\"col-sm-4\">Source</dt><dd class=\"col-sm-8\">" + esc(r.source) + "</dd>" : "")
         + "</dl>"
+
+        + objectsHtml(r)
+        + (reviewable(r) ? '<h6 class="small fw-semibold">AI opinion</h6><div id="fleet-db-drawer-ai" class="border rounded p-2 mb-3" data-for="' + esc(findingId) + '">Loading…</div>' : "")
 
         /* receipts section */
         + (r.receipts && r.receipts.length
@@ -962,17 +1197,20 @@
             : "")
 
         /* disposition form */
-        + '<h6 class="small fw-semibold">Record disposition</h6>'
+        + (r.status !== "FINDING" ? "" : '<h6 class="small fw-semibold">Record a decision</h6><p class="text-body-secondary mb-2">It holds until the schema version or the value changes.</p>'
         + '<div id="fleet-db-drawer-disp-status" class="alert alert-success small d-none mb-2">Saved.</div>'
         + '<select class="form-select form-select-sm mb-2" id="fleet-db-drawer-decision">'
         + '<option value="">— choose —</option>'
-        + '<option value="accepted_risk">accepted_risk</option>'
-        + '<option value="false_positive">false_positive</option>'
-        + '<option value="wont_fix">wont_fix</option>'
-        + '<option value="fixed">fixed</option>'
+        + '<option value="reviewed">Reviewed</option>'
+        + '<option value="accepted_risk">Accept the risk</option>'
+        + '<option value="open">Keep open</option>'
         + "</select>"
-        + '<textarea class="form-control form-control-sm mb-2" id="fleet-db-drawer-reason" rows="2" placeholder="Optional reason…"></textarea>'
-        + '<button type="button" class="btn btn-sm btn-primary" id="fleet-db-drawer-disp-submit" data-finding-id="' + esc(findingId) + '">Save disposition</button>';
+        + '<textarea class="form-control form-control-sm mb-2" id="fleet-db-drawer-reason" rows="2" placeholder="Reason (required)" aria-label="Reason"></textarea>'
+        + '<button type="button" class="btn btn-sm btn-primary" id="fleet-db-drawer-disp-submit" data-finding-id="' + esc(findingId) + '">Save decision</button>');
+      if (reviewable(r)) {
+        if (_s.ai) renderDrawerAi();
+        else loadAi().catch(function (e) { var b = el("fleet-db-drawer-ai"); if (b) b.textContent = "Could not load: " + e.message; });
+      }
     }
 
     /* show offcanvas */
@@ -989,13 +1227,16 @@
       if (decision) decision.classList.add("is-invalid");
       return;
     }
-    if (decision) decision.classList.remove("is-invalid");
+    decision.classList.remove("is-invalid");
+    var noReason = !reason.value.trim();
+    reason.classList.toggle("is-invalid", noReason);
+    if (noReason) return;
     if (btn) btn.disabled = true;
     apiFetch("/v1/admin/db-audits/findings/" + encodeURIComponent(findingId) + "/disposition", {
       method: "POST",
       body: JSON.stringify({ decision: decision.value, reason: reason ? reason.value : "" })
     }).then(function () {
-      if (status) { status.textContent = "Disposition saved."; status.classList.remove("d-none"); }
+      if (status) { status.textContent = "Decision saved."; status.classList.replace("alert-danger", "alert-success"); status.classList.remove("d-none"); }
       if (btn) btn.disabled = false;
     }).catch(function (e) {
       if (status) { status.textContent = "Error: " + e.message; status.classList.replace("alert-success", "alert-danger"); status.classList.remove("d-none"); }
@@ -1007,8 +1248,8 @@
   function doExport(fmt) {
     if (fmt === "json") {
       /* fetch raw export from API */
-      var run = _s.run;
-      if (!run || !run.id) { showError("No run loaded to export."); return; }
+      var run = runPublic();
+      if (!run.id) { showError("No run loaded to export."); return; }
       apiFetch("/v1/admin/db-audits/runs/" + encodeURIComponent(run.id) + "/export")
         .then(function (d) { downloadBlob(JSON.stringify(d, null, 2), "audit-" + run.id + ".json", "application/json"); })
         .catch(function (e) { showError("Export failed: " + e.message); });
@@ -1017,26 +1258,26 @@
     var rows = filteredResults();
     if (!rows.length) { showError("No findings to export."); return; }
     if (fmt === "csv") {
-      var header = ["level", "status", "rule", "subject", "value", "proposal"];
+      var header = ["level", "status", "rule", "subject", "schema_version", "schema_fingerprint", "value", "proposal"];
       var lines = [header.join(",")].concat(rows.map(function (r) {
-        return [r.level, r.status, r.rule, r.subject, r.value, r.proposal]
+        return [r.level, r.status, r.rule, r.subject, (r.schema_version || {}).seq, (r.schema_version || {}).fingerprint, r.value, r.proposal]
           .map(function (v) { return '"' + String(v == null ? "" : v).replace(/"/g, '""') + '"'; }).join(",");
       }));
       downloadBlob(lines.join("\n"), "audit-findings.csv", "text/csv");
     } else if (fmt === "markdown") {
-      var run = _s.run;
+      var run = runPublic();
       var lines2 = ["# DB Audit Report"];
-      if (run) {
+      if (run.id) {
         lines2.push("", "**Run ID:** `" + run.id + "`");
-        lines2.push("**Started:** " + fmtTs(run.started_at || run.created_at));
+        lines2.push("**Started:** " + fmtTs(run.created));
         lines2.push("**State:** " + run.state);
-        if (run.coverage_bp != null) lines2.push("**Coverage:** " + run.coverage_bp + " bp");
+        if ((run.summary || {}).coverage_bp != null) lines2.push("**Coverage:** " + run.summary.coverage_bp + " bp");
       }
       lines2.push("", "## Findings (" + rows.length + ")", "");
-      lines2.push("| Level | Status | Rule | Subject | Value | Proposal |");
-      lines2.push("|---|---|---|---|---|---|");
+      lines2.push("| Level | Status | Rule | Subject | Schema | Value | Proposal |");
+      lines2.push("|---|---|---|---|---|---|---|");
       rows.forEach(function (r) {
-        lines2.push("| " + [r.level, r.status, r.rule, r.subject, r.value, r.proposal]
+        lines2.push("| " + [r.level, r.status, r.rule, r.subject, r.schema_version ? versionLabel(r.schema_version) : "", r.value, r.proposal]
           .map(function (v) { return String(v == null ? "" : v).replace(/\|/g, "\\|"); }).join(" | ") + " |");
       });
       downloadBlob(lines2.join("\n"), "audit-report.md", "text/markdown");
@@ -1056,7 +1297,7 @@
   function setMode(mode) {
     _s.mode = mode;
     /* mode sections — map mode name → element id suffix */
-    ["latest", "history", "schema", "catalog", "targets"].forEach(function (m) {
+    ["latest", "history", "schema", "catalog", "ai", "targets"].forEach(function (m) {
       var suffix = m === "targets" ? "targets-view" : m;
       var s = el("fleet-db-audit-" + suffix);
       if (s) s.classList.toggle("d-none", m !== mode);
@@ -1073,6 +1314,7 @@
     /* lazy-load / render on first visit */
     if (mode === "history" && !_s.runs)   { loadHistory(); }
     if (mode === "catalog" && !_s.catalog) { loadCatalog(); }
+    if (mode === "ai")       { renderAi(); loadAi().catch(function (e) { showError("Could not load AI review: " + e.message); }); }
     if (mode === "targets")  { renderTargetsFull(_s.targets); }
     if (mode === "schema")   { renderSchema(_s.results, _s.overview); }
   }
@@ -1090,7 +1332,7 @@
   function loadCatalog() {
     apiFetch("/v1/admin/db-audits?include=catalog")
       .then(function (d) {
-        _s.catalog = d.catalog || [];
+        _s.catalog = (d.catalog || {}).rules || [];
         renderCatalog(_s.catalog, _s.catalogFilter);
       })
       .catch(function (e) { showError("Could not load catalog: " + e.message); });
@@ -1137,6 +1379,7 @@
              * detail.run is the canonical run object; detail.results has the check rows.
              */
             var runObj    = detail.run || latestRun;
+            var isNew     = runPublic().id !== runObj.id;
             _s.run        = detail;
             _s.results    = detail.results || [];
             _s.runningId  = (runObj.state === "running" || runObj.state === "pending") ? runObj.id : null;
@@ -1146,6 +1389,11 @@
             renderFindings();
             renderRunMeta(runObj);
             renderPeers(runObj);
+            if (isNew) {
+              _s.schemas = null;
+              if (_s.mode === "schema") renderSchema(_s.results, _s.overview);
+              renderAi();
+            }
             setSpinner(false);
             /* poll while running */
             if (_s.runningId) {
@@ -1165,7 +1413,7 @@
     if (btn) btn.disabled = true;
     showError(null);
     apiFetch("/v1/admin/db-audits/runs", { method: "POST", body: "{}" })
-      .then(function () { refresh(); })
+      .then(function () { _s.runs = null; refresh(); if (btn) btn.disabled = false; })
       .catch(function (e) {
         showError("Could not start run: " + e.message);
         if (btn) btn.disabled = false;
@@ -1247,6 +1495,20 @@
         return;
       }
 
+      /* AI review */
+      if (t.dataset.aiPref) { saveAi({ preference: t.dataset.aiPref }); return; }
+      if (t.dataset.aiClear != null) { saveAi({ api_key: "" }); return; }
+      if (t.dataset.aiAsk || t.dataset.aiAll != null) {
+        var asked = t.dataset.aiAsk ? [findResult(t.dataset.aiAsk)]
+          : (_s.results || []).filter(function (r) { var v = reviewable(r) && reviewFor(r); return reviewable(r) && (!v || v.state === "failed"); });
+        t.disabled = true;
+        askAi(asked, !!t.dataset.aiAsk && !!reviewFor(asked[0])).catch(function (e) {
+          t.disabled = false;
+          showError("Could not start the review: " + aiError(e.message));
+        });
+        return;
+      }
+
       /* Refresh button */
       if (t.id === "fleet-db-audit-refresh") { refresh(); return; }
 
@@ -1262,6 +1524,12 @@
 
       /* export dropdown items */
       if (t.dataset.exportFmt) { doExport(t.dataset.exportFmt); return; }
+
+      /* drawer disposition submit */
+      if (t.id === "fleet-db-drawer-disp-submit") {
+        submitDisposition(t.dataset.findingId);
+        return;
+      }
 
       /* finding row → open drawer */
       var row = t.closest("[data-finding-id]");
@@ -1323,16 +1591,19 @@
         return;
       }
 
-      /* drawer disposition submit */
-      if (t.id === "fleet-db-drawer-disp-submit") {
-        submitDisposition(t.dataset.findingId);
-        return;
-      }
-
       /* enrollment submit */
       if (t.id === "fleet-db-enroll-submit") { enrollTarget(); return; }
     });
   }
+
+  document.addEventListener("submit", function (e) {
+    if (e.target.id !== "fleet-db-ai-key-form") return;
+    e.preventDefault();
+    var input = el("fleet-db-ai-key"), key = input.value.trim();
+    input.value = "";
+    input.blur();
+    if (key) saveAi({ api_key: key });
+  });
 
   /* ─── Activation hook ───────────────────────────────────────── */
   function onActivate() {

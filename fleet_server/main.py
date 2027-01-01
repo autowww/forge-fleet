@@ -1652,7 +1652,7 @@ class FleetHandler(BaseHTTPRequestHandler):
         if path == "/v1/admin/db-audits/findings":
             self._send_db_audits("GET", path)
             return
-        if path == "/v1/admin/db-audits/catalog":
+        if path == "/v1/admin/db-audits/catalog" or re.match(r"^/v1/admin/db-audits/(schemas|schemas/diff|ai)$", path):
             self._send_db_audits("GET", path)
             return
         if re.match(r"^/v1/admin/db-audits/runs/([^/]+)/export$", path):
@@ -2362,7 +2362,9 @@ class FleetHandler(BaseHTTPRequestHandler):
         if path == "/v1/admin/db-audits/runs":
             self._send_db_audits("POST", path, body if isinstance(body, dict) else {})
             return
-        if path == "/v1/admin/db-audits/collect":
+        if path == "/v1/admin/db-audits/collect" or re.match(
+            r"^/v1/admin/db-audits/(schemas/approve|ai/settings|ai/reviews)$", path
+        ):
             self._send_db_audits("POST", path, body if isinstance(body, dict) else {})
             return
         if re.match(r"^/v1/admin/db-audits/runs/([^/]+)/cancel$", path):

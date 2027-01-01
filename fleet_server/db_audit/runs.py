@@ -11,10 +11,13 @@ from typing import Any, Callable
 
 from fleet_server import remote_peers, store
 from fleet_server.db_audit.catalog import CATALOG_SHA256
-from fleet_server.db_audit.collect_pg16 import collect_catalog
+from fleet_server.db_audit import schema_version
+from fleet_server.db_audit.collect_pg16 import apply_history, collect_catalog, duplicate_indexes, partition_roots
 from fleet_server.db_audit.evaluate import evaluate_snapshot
 from fleet_server.db_audit.inventory import freeze_expected_set, inventory_observations
 from fleet_server.db_audit.persist import (
+    previous_samples,
+    resolve_finding,
     ensure_tables,
     get_run,
     insert_receipt,
@@ -25,6 +28,7 @@ from fleet_server.db_audit.persist import (
     update_run,
     upsert_finding,
 )
+from fleet_server.db_audit.schema_version import build_shape
 from fleet_server.db_audit.targets import load_targets, public_target, reject_forbidden_fields
 
 CollectFn = Callable[[dict[str, Any]], dict[str, Any]]
@@ -50,8 +54,9 @@ def _build_schema_summary(snapshot: dict[str, Any]) -> dict[str, Any]:
 
     child_bytes: dict[tuple[str, str], int] = {}
     child_counts: dict[tuple[str, str], int] = {}
+    roots = partition_roots(children)
     for ch in children:
-        key = (ch.get("parent_schema", ""), ch.get("parent_table", ""))
+        key = roots.get((ch.get("schema", ""), ch.get("table", "")), (ch.get("parent_schema", ""), ch.get("parent_table", "")))
         child_bytes[key] = child_bytes.get(key, 0) + int(ch.get("bytes") or 0)
         child_counts[key] = child_counts.get(key, 0) + 1
 
@@ -80,6 +85,32 @@ def _build_schema_summary(snapshot: dict[str, Any]) -> dict[str, Any]:
         for c in fk.get("cols") or []:
             fk_cols_by_table.setdefault(tkey, set()).add(c)
 
+    indexes_by_table: dict[tuple[str, str], list[dict[str, Any]]] = {}
+    index_findings: dict[tuple[str, str], list[dict[str, Any]]] = {}
+    for index in snapshot.get("indexes") or []:
+        key = (index["schema"], index["table"])
+        indexes_by_table.setdefault(key, []).append(
+            {k: index[k] for k in ("name", "cols", "bytes", "scans", "unique", "valid", "constraint")}
+        )
+        if not index["valid"]:
+            index_findings.setdefault(key, []).append(
+                {"rule": "CAT-009", "level": "P1", "reason": f"Invalid or unfinished index: {index['name']}"}
+            )
+    for group in duplicate_indexes(snapshot):
+        key = (group[0]["schema"], group[0]["table"])
+        index_findings.setdefault(key, []).append(
+            {
+                "rule": "CAT-010",
+                "level": "P2",
+                "reason": "Identical indexes: " + ", ".join(i["name"] for i in group) + f" on {group[0]['cols']}",
+                "nums": {"bytes": [i["bytes"] for i in group], "scans": [i["scans"] for i in group]},
+            }
+        )
+    for con in snapshot.get("unvalidated") or []:
+        index_findings.setdefault((con["schema"], con["table"]), []).append(
+            {"rule": "CAT-008", "level": "P2", "reason": f"Constraint not validated: {con['name']}"}
+        )
+
     # Build table list with rolled-up bytes, keys, and per-table rule findings
     tables: list[dict[str, Any]] = []
     for p in parents:
@@ -87,7 +118,7 @@ def _build_schema_summary(snapshot: dict[str, Any]) -> dict[str, Any]:
         rolled = int(p.get("bytes") or 0) + child_bytes.get(key, 0)
         live = int(p.get("live_estimate") or 0)
         tcols = cols_by_table.get(key, [])
-        tfindings: list[dict[str, str]] = []
+        tfindings: list[dict[str, Any]] = list(index_findings.get(key, []))
         if not tcols:
             tfindings.append({"rule": "CAT-001", "level": "P1", "reason": "No exported columns (missing shape)"})
         text_clocks = [c["n"] for c in tcols if c["t"] == "text" and c["n"].endswith("_at")]
@@ -111,6 +142,7 @@ def _build_schema_summary(snapshot: dict[str, Any]) -> dict[str, Any]:
                 "uks": uk_by_table.get(key, []),
                 "fk_cols": sorted(fk_cols_by_table.get(key, set())),
                 "cols": tcols,
+                "indexes": indexes_by_table.get(key, []),
                 "findings": tfindings,
             }
         )
@@ -191,6 +223,11 @@ def collect_local_target(target: dict[str, Any], collector: CollectFn | None = N
         "observations": snapshot.get("observations") or {},
         "engine": snapshot.get("engine"),
         "schema": schema_summary,
+        "sample": snapshot.get("sample") or {},
+        "shape": build_shape(snapshot),
+        "ledger": snapshot.get("ledger") or {},
+        "sections": snapshot.get("sections") or {},
+        "observer_excess": snapshot.get("observer_excess"),
     }
 
 
@@ -213,6 +250,7 @@ def collect_local_receipts(
     )
     subjects = []
     failures = 0
+    observer_counts: list[int | None] = []
     for target in load_targets(data_dir):
         if not target.get("enabled", True) or target.get("peer_id"):
             continue
@@ -220,6 +258,7 @@ def collect_local_receipts(
         status = "ok" if result["status"] == "ok" else "error"
         if status != "ok":
             failures += 1
+        observer_counts.append(result.get("observer_excess"))
         receipts.append(
             {
                 "target_id": target["id"],
@@ -231,13 +270,20 @@ def collect_local_receipts(
                     "observations": result.get("observations") or {},
                     "target": public_target(target),
                     **({"schema": result["schema"]} if result.get("schema") else {}),
+                    **{k: result[k] for k in ("sample", "ledger", "sections") if result.get(k)},
+                    # Moved to the version store by start_run; never kept in the receipt row.
+                    **({"schema_shape": result["shape"]} if result.get("shape") else {}),
                 },
             }
         )
         subjects.append(_database_subject(target, result))
     instance_obs = {
         "collector_failures": {"state": "ok", "value": failures, "refs": ["collector.local"]},
-        "observer_overreach": {"state": "unknown", "reason": "not_collected"},
+        "observer_overreach": (
+            {"state": "ok", "value": sum(observer_counts), "refs": ["catalog.observer"]}
+            if observer_counts and None not in observer_counts
+            else {"state": "unknown", "reason": "not_collected"}
+        ),
         "pool_pressure_bins": {"state": "unknown", "reason": "not_collected"},
     }
     subjects.append(
@@ -249,6 +295,70 @@ def collect_local_receipts(
         }
     )
     return {"ok": True, "expected": expected, "receipts": receipts, "subjects": subjects}
+
+
+def _bind_versions(
+    conn: Any, data_dir: Path, run_id: str, receipts: list[dict[str, Any]], subjects: dict[str, dict[str, Any]]
+) -> dict[str, dict[str, Any]]:
+    """Tie each database receipt to a schema version and fill rules that need history or a baseline."""
+    versions: dict[str, dict[str, Any]] = {}
+    for receipt in receipts:
+        payload = receipt.get("payload") or {}
+        target_id = receipt["target_id"]
+        shape = payload.pop("schema_shape", None)
+        subject = subjects.get(target_id)
+        if receipt["status"] != "ok" or subject is None or subject["kind"] != "database":
+            continue
+        if payload.get("sample"):
+            apply_history(subject["observations"], payload["sample"], previous_samples(conn, target_id))
+        if not shape:
+            continue
+        version = schema_version.record(data_dir, target_id, shape, run_id=run_id, ledger=payload.get("ledger"))
+        payload["schema_version"] = versions[target_id] = version
+        if "drift" in version:
+            key = _subject_token(f"baseline.{target_id}")
+            outside = {"state": "na", "reason": "outside_role"}
+            subjects[key] = {
+                "key": key,
+                "kind": "group",
+                "profiles": ["core"],
+                "observations": {
+                    "excess_writers": outside,
+                    "replica_deficit": outside,
+                    "unexpected_drift": {
+                        "state": "ok",
+                        "value": version["drift"],
+                        "refs": [f"schema.v{version['approved']}", f"schema.v{version['seq']}"],
+                    },
+                },
+            }
+    return versions
+
+
+def _annotate(
+    results: list[dict[str, Any]], receipts: list[dict[str, Any]], versions: dict[str, dict[str, Any]]
+) -> None:
+    """Attach the schema version and the offending objects to every database result."""
+    bound = dict(versions)
+    bound.update({_subject_token(f"baseline.{key}"): row for key, row in versions.items()})
+    objects: dict[tuple[str, str], list[dict[str, Any]]] = {}
+    for receipt in receipts:
+        for table in ((receipt.get("payload") or {}).get("schema") or {}).get("tables") or []:
+            for finding in table.get("findings") or []:
+                objects.setdefault((receipt["target_id"], finding["rule"]), []).append(
+                    {
+                        "table": f"{table['schema']}.{table['table']}",
+                        "detail": finding["reason"],
+                        **({"nums": finding["nums"]} if finding.get("nums") else {}),
+                    }
+                )
+    for row in results:
+        version = bound.get(row["subject"])
+        if version:
+            row["schema_version"] = {"seq": version["seq"], "fingerprint": version["fingerprint"]}
+        found = objects.get((row["subject"], row["rule"]))
+        if found and row["status"] != "PASS":
+            row["objects"] = found[:200]
 
 
 def _database_subject(target: dict[str, Any], result: dict[str, Any]) -> dict[str, Any]:
@@ -370,13 +480,21 @@ def start_run(
     uniq: dict[str, dict[str, Any]] = {}
     for subject in subjects:
         uniq[str(subject["key"])] = subject
+    conn = store.connect(db_path)
+    try:
+        ensure_tables(conn)
+        versions = _bind_versions(conn, data_dir, run_id, receipts, uniq)
+    finally:
+        conn.close()
     evaluation = evaluate_snapshot({"run": run_id, "policy": "v1-default", "subjects": list(uniq.values())})
+    _annotate(evaluation["results"], receipts, versions)
     state = "partial" if peer_errors or inv["missing_ids"] else "complete"
     summary = {
         "counts": evaluation["counts"],
         "coverage_bp": evaluation["coverage_bp"],
         "missing_ids": inv["missing_ids"],
         "peer_errors": peer_errors,
+        "schema_versions": versions,
         "result_digest": _digest(evaluation["results"]),
         "finished": time.time(),
     }
@@ -402,6 +520,8 @@ def start_run(
             )
         replace_results(conn, run_id, evaluation["results"])
         for item in evaluation["results"]:
+            if item["status"] == "PASS":
+                resolve_finding(conn, f"{item['rule']}:{item['subject']}")
             if item["status"] != "FINDING":
                 continue
             upsert_finding(
@@ -420,6 +540,7 @@ def start_run(
                     "proposal": item.get("proposal"),
                     "verify": item.get("verify"),
                     "refs": item.get("refs") or [],
+                    "schema_version": item.get("schema_version"),
                 },
             )
         update_run(conn, run_id, state=state, summary=summary, sealed=True)

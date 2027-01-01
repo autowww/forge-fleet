@@ -549,10 +549,10 @@
   /* ── Heat ──────────────────────────────────────────────── */
   /* Audit findings keep their P-level. Checks are derived here from the collected schema and
      are never shown as audit findings. Both add weight; weight becomes a heat step 0-4. */
-  var HEAT_KINDS = { column: "Columns", key: "Keys", link: "Links", table: "Size & stats" };
+  var HEAT_KINDS = { column: "Columns", key: "Keys", index: "Indexes", link: "Links", table: "Size & stats" };
   var HEAT_LABELS = ["None", "Low", "Medium", "High", "Severe"];
   var LEVEL_WEIGHT = { P0: 16, P1: 8, P2: 4, P3: 2 };
-  var RULE_KIND = { "CAT-001": "column", "CAT-004": "column", "CAT-007": "key" };
+  var RULE_KIND = { "CAT-001": "column", "CAT-004": "column", "CAT-007": "key", "CAT-008": "key", "CAT-009": "index", "CAT-010": "index" };
 
   function findIssues(schema, m) {
     var out = [];

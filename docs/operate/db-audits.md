@@ -11,7 +11,7 @@
 - Pinned 69-rule catalog (`fleet_server/db_audit/catalog.md`, SHA-256 `44036d8a6c9f2e58a5a2d1394fba615bbe91044fe11eb57afa824f0861bcd7bb`).
 - Cluster inventory across the local node and configured remote peers.
 - PostgreSQL 16 catalog collector for `CAT-001`–`CAT-006` when an observer is enrolled.
-- Findings stay proposals. There is no repair action. OpenWebUI advice is not in v1.
+- Findings stay proposals. There is no repair action.
 
 Missing evidence is `UNKNOWN`, never zero. Unreachable enrolled peers stay in the `FLT-001` denominator.
 
@@ -94,3 +94,35 @@ See [Database audit rule coverage](db-audit-coverage.md).
 - [HTTP API](../reference/01-http-api-reference.md)
 - [Distributed nodes](distributed-nodes.md)
 - [Granite Postgres](granite-postgres-pg-a.md)
+
+## Schema versions
+
+Every successful database receipt is tied to a schema version. The version is a SHA-256 of tables, columns, nullability, primary and unique keys, foreign keys and indexes. Sizes, row counts and partition children are left out, so growth does not create a version. Views, functions, triggers and check constraints are not covered.
+
+- Results, findings and exports carry the version number and fingerprint.
+- If a structural section cannot be read, the run gets no version.
+- The migration number from `public.schema_migrations` is shown when the audit role can read it.
+- An approved baseline makes `FLT-006` measurable: its value is the number of structural differences from the baseline.
+- A `reviewed` or `accepted_risk` decision holds while the version and value stay the same. A finding is marked resolved when its rule passes.
+
+Files are under `<data_dir>/db-audit/schemas/<target>/`. No database table is created.
+
+| Route | Use |
+|---|---|
+| `GET /v1/admin/db-audits/schemas` | Versions and baselines |
+| `GET /v1/admin/db-audits/schemas/diff?target=&from=&to=` | Structural changes |
+| `POST /v1/admin/db-audits/schemas/approve` | `target`, `version`, `reason` |
+
+## AI review
+
+The catalog's `ai` field decides which findings may be reviewed. Models get numbers, fixed options and made-up fact ids. They never get table names, SQL or data. An answer that cites unknown facts or options is rejected. It cannot change a status, level, threshold or coverage.
+
+Requests go to the Open WebUI job API. **Automatic** uses the model that is not rate limited, least busy, with the fewest recent failures and the least use in 24 hours. **Prefer ChatGPT** and **Prefer Gemini** use the other model only after a failure or limit.
+
+Set the key in **DB audits → AI review**, or with `FORGE_LLM_OPENWEBUI_API_KEY`, which wins. The saved key is in `<data_dir>/etc/db-audit-ai.json` with mode 0600 and is never returned. Model ids can be changed with `FORGE_DB_AUDIT_GPT_MODEL` and `FORGE_DB_AUDIT_GEMINI_MODEL`.
+
+| Route | Use |
+|---|---|
+| `GET /v1/admin/db-audits/ai` | Models, usage and reviews |
+| `POST /v1/admin/db-audits/ai/settings` | `preference`, `api_key` |
+| `POST /v1/admin/db-audits/ai/reviews` | `run_id`, `rule`, `subject`, optional `preference`, `force` |

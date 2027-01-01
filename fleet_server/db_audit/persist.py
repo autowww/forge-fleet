@@ -210,8 +210,16 @@ def list_results(conn: sqlite3.Connection, run_id: str) -> list[dict[str, Any]]:
 
 def upsert_finding(conn: sqlite3.Connection, finding: dict[str, Any]) -> None:
     now = time.time()
-    existing = conn.execute("SELECT first_seen FROM db_audit_findings WHERE id = ?", (finding["id"],)).fetchone()
+    existing = conn.execute(
+        "SELECT first_seen, status, payload_json FROM db_audit_findings WHERE id = ?", (finding["id"],)
+    ).fetchone()
     first_seen = float(existing["first_seen"]) if existing else now
+    if existing and existing["status"] in {"reviewed", "accepted_risk"}:
+        # A decision holds while the schema version and the measured value stay the same.
+        was = json.loads(existing["payload_json"] or "{}")
+        same = (was.get("schema_version") or {}).get("fingerprint") == (finding.get("schema_version") or {}).get("fingerprint")
+        if same and was.get("value") == finding.get("value"):
+            finding = {**finding, "status": existing["status"]}
     conn.execute(
         """
         INSERT OR REPLACE INTO db_audit_findings (
@@ -230,6 +238,23 @@ def upsert_finding(conn: sqlite3.Connection, finding: dict[str, Any]) -> None:
             json.dumps(finding, sort_keys=True),
         ),
     )
+
+
+def resolve_finding(conn: sqlite3.Connection, finding_id: str) -> None:
+    conn.execute("UPDATE db_audit_findings SET status = 'resolved' WHERE id = ?", (finding_id,))
+
+
+def previous_samples(conn: sqlite3.Connection, target_id: str) -> list[dict[str, Any]]:
+    """Counter samples from earlier successful receipts, newest first."""
+    rows = conn.execute(
+        """
+        SELECT payload_json FROM db_audit_receipts
+        WHERE target_id = ? AND status = 'ok' ORDER BY created DESC LIMIT 12
+        """,
+        (target_id,),
+    ).fetchall()
+    samples = (json.loads(row["payload_json"] or "{}").get("sample") for row in rows)
+    return [item for item in samples if item]
 
 
 def list_findings(conn: sqlite3.Connection, *, status: str | None = None) -> list[dict[str, Any]]:

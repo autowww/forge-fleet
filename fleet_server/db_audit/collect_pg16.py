@@ -39,7 +39,8 @@ CATALOG_SQL = {
         ORDER BY 1, 2, 3, 4
     """,
     "columns": """
-        SELECT n.nspname, c.relname, a.attname, pg_catalog.format_type(a.atttypid, a.atttypmod)
+        SELECT n.nspname, c.relname, a.attname, pg_catalog.format_type(a.atttypid, a.atttypmod),
+               a.attnotnull::int
         FROM pg_attribute a
         JOIN pg_class c ON c.oid = a.attrelid
         JOIN pg_namespace n ON n.oid = c.relnamespace
@@ -91,12 +92,75 @@ CATALOG_SQL = {
         WHERE con.contype = 'f'
         ORDER BY con.oid
     """,
+    "indexes": """
+        SELECT n.nspname, t.relname, c.relname,
+               i.indisvalid::int, i.indisready::int, i.indisunique::int, i.indisreplident::int,
+               EXISTS (SELECT 1 FROM pg_constraint con WHERE con.conindid = i.indexrelid AND con.conrelid = i.indrelid)::int,
+               c.relispartition::int,
+               pg_relation_size(c.oid),
+               COALESCE(s.idx_scan, 0),
+               translate(pg_get_indexdef(i.indexrelid), E'\\n\\t\\r', '   ')
+        FROM pg_index i
+        JOIN pg_class c ON c.oid = i.indexrelid
+        JOIN pg_class t ON t.oid = i.indrelid
+        JOIN pg_namespace n ON n.oid = t.relnamespace
+        LEFT JOIN pg_stat_all_indexes s ON s.indexrelid = i.indexrelid
+        WHERE n.nspname NOT IN ('pg_catalog', 'information_schema', 'pg_toast')
+        ORDER BY 1, 2, 3
+    """,
+    "index_builds": "SELECT count(*) FROM pg_stat_progress_create_index WHERE datname = current_database()",
+    "unvalidated": """
+        SELECT n.nspname, c.relname, con.conname, con.contype
+        FROM pg_constraint con
+        JOIN pg_class c ON c.oid = con.conrelid
+        JOIN pg_namespace n ON n.oid = c.relnamespace
+        WHERE NOT con.convalidated AND con.contype IN ('f', 'c')
+        ORDER BY 1, 2, 3
+    """,
+    "deadlocks": """
+        SELECT deadlocks, COALESCE(extract(epoch FROM stats_reset), 0)::bigint, extract(epoch FROM now())::bigint
+        FROM pg_stat_database WHERE datname = current_database()
+    """,
+    "observer": """
+        SELECT r.rolsuper::int + r.rolcreatedb::int + r.rolcreaterole::int + r.rolreplication::int + r.rolbypassrls::int,
+               (SELECT count(*) FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
+                WHERE c.relkind IN ('r', 'p') AND n.nspname NOT IN ('pg_catalog', 'information_schema')
+                  AND has_table_privilege(current_user, c.oid, 'INSERT, UPDATE, DELETE, TRUNCATE')),
+               (SELECT count(*) FROM pg_namespace n
+                WHERE n.nspname !~ '^pg_' AND n.nspname <> 'information_schema'
+                  AND has_schema_privilege(current_user, n.oid, 'CREATE'))
+        FROM pg_roles r WHERE r.rolname = current_user
+    """,
+    "ledger": "SELECT max(version), count(*) FROM public.schema_migrations",
 }
 
 
 def _digest(payload: dict[str, Any]) -> str:
     raw = json.dumps(payload, sort_keys=True, separators=(",", ":")).encode("utf-8")
     return hashlib.sha256(raw).hexdigest()
+
+
+def partition_roots(children: list[dict[str, Any]]) -> dict[tuple[str, str], tuple[str, str]]:
+    """Topmost parent per child; a partition can itself be partitioned."""
+    parent = {(c["schema"], c["table"]): (c["parent_schema"], c["parent_table"]) for c in children if "table" in c}
+    out = {}
+    for child in parent:
+        root = parent[child]
+        for _ in range(len(parent)):
+            if root not in parent:
+                break
+            root = parent[root]
+        out[child] = root
+    return out
+
+
+def duplicate_indexes(snapshot: dict[str, Any]) -> list[list[dict[str, Any]]]:
+    """Groups of ordinary indexes with the same definition on the same table (CAT-010 exclusions)."""
+    groups: dict[tuple[str, str, str], list[dict[str, Any]]] = {}
+    for index in snapshot.get("indexes") or []:
+        if index["valid"] and not (index["unique"] or index["constraint"] or index["attached"] or index["replident"]):
+            groups.setdefault((index["schema"], index["table"], index["signature"]), []).append(index)
+    return [group for group in groups.values() if len(group) > 1]
 
 
 def observations_from_catalog(snapshot: dict[str, Any]) -> dict[str, dict[str, Any]]:
@@ -117,10 +181,14 @@ def observations_from_catalog(snapshot: dict[str, Any]) -> dict[str, dict[str, A
         key = (parent["schema"], parent["table"])
         rolled[key] = int(parent.get("bytes") or 0)
         live[key] = int(parent.get("live_estimate") or 0)
+    roots = partition_roots(children)
+    orphans = 0
     for child in children:
-        key = (child["parent_schema"], child["parent_table"])
+        key = roots.get((child.get("schema", ""), child.get("table", "")), (child["parent_schema"], child["parent_table"]))
         if key in rolled:
             rolled[key] += int(child.get("bytes") or 0)
+        else:
+            orphans += 1
     total = sum(rolled.values())
     fk_oids = {int(item["oid"]) for item in fks if item.get("oid") is not None}
     text_clock = sum(
@@ -140,7 +208,7 @@ def observations_from_catalog(snapshot: dict[str, Any]) -> dict[str, dict[str, A
             "state": "na",
             "reason": "outside_supported_population",
         },
-        "rollup_mismatches": {"state": "ok", "value": 0, "refs": ["catalog.parents", "catalog.children"]},
+        "rollup_mismatches": {"state": "ok", "value": orphans + (1 if orphans else 0), "refs": ["catalog.parents", "catalog.children"]},
         "text_clock_candidates": {"state": "ok", "value": text_clock, "refs": ["catalog.columns"]},
         "zero_estimate_large": {"state": "ok", "value": zero_large, "refs": ["catalog.parents"]},
     }
@@ -161,7 +229,51 @@ def observations_from_catalog(snapshot: dict[str, Any]) -> dict[str, dict[str, A
     elif fk_oids or snapshot.get("fk_export") == "oid":
         obs["fk_tuple_excess"] = {"state": "na", "reason": "outside_supported_population"}
     _ = column_parents
+    sections = snapshot.get("sections") or {}
+    if sections.get("indexes") == "ok":
+        excess = sum(len(group) - 1 for group in duplicate_indexes(snapshot))
+        obs["equivalent_indexes"] = {"state": "ok", "value": excess, "refs": ["catalog.indexes"]}
+    if sections.get("unvalidated") == "ok":
+        # None pending means none overdue. Otherwise the rule needs a declared deadline.
+        obs["stale_unvalidated"] = (
+            {"state": "unknown", "reason": "deadline_not_declared"}
+            if snapshot["unvalidated"]
+            else {"state": "ok", "value": 0, "refs": ["catalog.constraints"]}
+        )
     return obs
+
+
+def apply_history(obs: dict[str, Any], sample: dict[str, Any], earlier: list[dict[str, Any]]) -> None:
+    """Rules that need two samples. ``earlier`` is newest first."""
+    if "invalid_indexes" in sample:
+        now_bad = set(sample["invalid_indexes"])
+        previous = next((item for item in earlier if "invalid_indexes" in item), None)
+        if not now_bad:
+            obs["invalid_indexes"] = {"state": "ok", "value": 0, "refs": ["catalog.indexes"]}
+        elif sample.get("index_builds") != 0:
+            obs["invalid_indexes"] = {"state": "unknown", "reason": "index_build_running"}
+        elif previous is None:
+            obs["invalid_indexes"] = {"state": "unknown", "reason": "needs_second_sample"}
+        else:
+            both = now_bad & set(previous["invalid_indexes"])
+            obs["invalid_indexes"] = {"state": "ok", "value": len(both), "refs": ["catalog.indexes", "catalog.previous"]}
+    if "deadlocks" in sample:
+        base = next(
+            (
+                item
+                for item in earlier
+                if "deadlocks" in item
+                and item["reset"] == sample["reset"]
+                and item["deadlocks"] <= sample["deadlocks"]
+                and sample["at"] - item["at"] >= 900
+            ),
+            None,
+        )
+        obs["deadlock_delta"] = (
+            {"state": "unknown", "reason": "needs_second_sample"}
+            if base is None
+            else {"state": "ok", "value": sample["deadlocks"] - base["deadlocks"], "refs": ["stats.database", "stats.previous"]}
+        )
 
 
 def _docker_query(target: dict[str, Any]) -> QueryFn:
@@ -251,7 +363,7 @@ def collect_catalog(target: dict[str, Any], query: QueryFn | None = None) -> dic
         )
     columns = []
     for row in runner(CATALOG_SQL["columns"]):
-        columns.append({"schema": row[0], "table": row[1], "name": row[2], "type": row[3]})
+        columns.append({"schema": row[0], "table": row[1], "name": row[2], "type": row[3], "not_null": row[4:5] == ["1"]})
     fks = []
     for row in runner(CATALOG_SQL["fks"]):
         fks.append(
@@ -266,36 +378,86 @@ def collect_catalog(target: dict[str, Any], query: QueryFn | None = None) -> dic
                 "confkey": row[7],
             }
         )
+    sections = {"parents": "ok", "children": "ok", "columns": "ok", "fks": "ok"}
+
+    def optional(name: str) -> list[list[str]]:
+        """A failed optional section is recorded, so its rules stay UNKNOWN instead of passing."""
+        try:
+            rows = runner(CATALOG_SQL[name])
+        except Exception as exc:  # noqa: BLE001
+            sections[name] = "denied" if "denied" in str(exc).lower() else "failed"
+            return []
+        sections[name] = "ok"
+        return rows
+
     keys = []
-    try:
-        for row in runner(CATALOG_SQL["keys"]):
-            if len(row) >= 5:
-                keys.append({
-                    "schema": row[0],
-                    "table": row[1],
-                    "type": "PK" if row[2] == "p" else "UK",
-                    "name": row[3],
-                    "cols": [c for c in (row[4] or "").split(",") if c],
-                })
-    except Exception:
-        keys = []
+    for row in optional("keys"):
+        if len(row) >= 5:
+            keys.append({
+                "schema": row[0],
+                "table": row[1],
+                "type": "PK" if row[2] == "p" else "UK",
+                "name": row[3],
+                "cols": [c for c in (row[4] or "").split(",") if c],
+            })
     fk_col_names: dict[int, tuple[list[str], list[str]]] = {}
-    try:
-        for row in runner(CATALOG_SQL["fk_named"]):
-            if len(row) >= 3:
-                fk_col_names[int(row[0])] = (
-                    [c for c in (row[1] or "").split(",") if c],
-                    [c for c in (row[2] or "").split(",") if c],
-                )
-    except Exception:
-        fk_col_names = {}
+    for row in optional("fk_named"):
+        if len(row) >= 3:
+            fk_col_names[int(row[0])] = (
+                [c for c in (row[1] or "").split(",") if c],
+                [c for c in (row[2] or "").split(",") if c],
+            )
     for fk in fks:
         pair = fk_col_names.get(int(fk["oid"]))
         if pair:
             fk["cols"] = pair[0]
             fk["foreign_cols"] = pair[1]
+    indexes = []
+    for row in optional("indexes"):
+        definition = row[11].split(" USING ", 1)[-1]
+        indexes.append(
+            {
+                "schema": row[0],
+                "table": row[1],
+                "name": row[2],
+                "valid": row[3] == "1" and row[4] == "1",
+                "unique": row[5] == "1",
+                "replident": row[6] == "1",
+                "constraint": row[7] == "1",
+                "attached": row[8] == "1",
+                "bytes": int(row[9] or 0),
+                "scans": int(row[10] or 0),
+                "cols": definition[:160],
+                "signature": hashlib.sha256(definition.encode("utf-8")).hexdigest(),
+            }
+        )
+    unvalidated = [
+        {"schema": row[0], "table": row[1], "name": row[2], "type": row[3]} for row in optional("unvalidated")
+    ]
+    sample: dict[str, Any] = {}
+    if sections["indexes"] == "ok":
+        sample["invalid_indexes"] = sorted(f"{i['schema']}.{i['name']}" for i in indexes if not i["valid"])
+        builds = optional("index_builds")
+        sample["index_builds"] = int(builds[0][0]) if builds else None
+    for row in optional("deadlocks"):
+        sample.update(deadlocks=int(row[0]), reset=int(row[1]), at=int(row[2]))
+    observer = None
+    for row in optional("observer"):
+        observer = sum(int(item) for item in row)
+    ledger: dict[str, Any] = {"state": "absent"}
+    if any(c["schema"] == "public" and c["table"] == "schema_migrations" and c["name"] == "version" for c in columns):
+        rows = optional("ledger")
+        ledger = {"state": sections["ledger"]}
+        if rows:
+            ledger.update(version=rows[0][0], applied=int(rows[0][1]))
     snapshot = {
         "engine": "pg16",
+        "sections": sections,
+        "indexes": indexes,
+        "unvalidated": unvalidated,
+        "sample": sample,
+        "observer_excess": observer,
+        "ledger": ledger,
         "server_version_num": version_num,
         "fk_export": "oid",
         "parents": parents,

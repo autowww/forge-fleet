@@ -606,6 +606,7 @@
               <button type="button" class="btn btn-outline-secondary" data-db-mode="history">History</button>
               <button type="button" class="btn btn-outline-secondary" data-db-mode="schema">Schema</button>
               <button type="button" class="btn btn-outline-secondary" data-db-mode="catalog">Catalog</button>
+              <button type="button" class="btn btn-outline-secondary" data-db-mode="ai">AI review</button>
               <button type="button" class="btn btn-outline-secondary" data-db-mode="targets">Targets</button>
             </div>
             <!-- Status / spinner -->
@@ -746,11 +747,11 @@
                 <table class="table table-sm table-hover align-middle mb-0">
                   <thead class="table-light">
                     <tr>
-                      <th>Level</th><th>Status</th><th>Rule</th><th>Subject</th><th>Value</th><th>Proposal</th>
+                      <th>Level</th><th>Status</th><th>Rule</th><th>Subject</th><th>Schema</th><th>Value</th><th>Proposal</th>
                     </tr>
                   </thead>
                   <tbody id="fleet-db-audit-findings">
-                    <tr><td colspan="6" class="text-body-secondary small">
+                    <tr><td colspan="7" class="text-body-secondary small">
                       <span class="placeholder-wave"><span class="placeholder col-8"></span></span>
                     </td></tr>
                   </tbody>
@@ -854,6 +855,19 @@
             </div>
           </section>
         </div><!-- /catalog -->
+
+        <!-- ═══════════════════════════════════════════════════════
+             MODE: AI REVIEW
+             ═══════════════════════════════════════════════════════ -->
+        <div id="fleet-db-audit-ai" class="d-none">
+          <div class="fleet-console-toolbar mb-2">
+            <div>
+              <h3 class="h6 mb-0">AI review</h3>
+              <p class="small text-body-secondary mb-0">A second opinion through Open WebUI. Models see numbers and fixed options, never table names or data. They cannot change a result.</p>
+            </div>
+          </div>
+          <div id="fleet-db-audit-ai-body"><span class="placeholder-wave d-block"><span class="placeholder col-8"></span></span></div>
+        </div><!-- /ai -->
 
         <!-- ═══════════════════════════════════════════════════════
              MODE: TARGETS
