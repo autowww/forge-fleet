@@ -79,6 +79,39 @@ EOF
     echo "bearer created: ${bearer_env} (0600)"
   fi
 
+  # ChatGPT bridge: point at the Gemini bridge for round-robin + rate-limit fallback.
+  # Bearer is copied from the Gemini account env so the upstream call authenticates.
+  if [[ "${provider}" == "chatgpt" ]]; then
+    gemini_env="${BEARER_DIR}/bridge-gemini-primary.env"
+    gemini_bearer=""
+    if [[ -s "$gemini_env" ]]; then
+      # shellcheck disable=SC1090
+      gemini_bearer="$(set -a; . "$gemini_env"; set +a; printf '%s' "${FORGE_WEB_BRIDGE_BEARER:-}")"
+    fi
+    umask 077
+    # Idempotent upsert into the ChatGPT bearer env file.
+    python3 - "$bearer_env" "http://127.0.0.1:9241/v1" "$gemini_bearer" <<'PY'
+import sys
+from pathlib import Path
+path = Path(sys.argv[1])
+upstream = sys.argv[2]
+bearer = sys.argv[3]
+wanted = {
+    "FORGE_WEB_BRIDGE_GEMINI_UPSTREAM": upstream,
+    "FORGE_WEB_BRIDGE_PACING_S": "4",
+    "FORGE_WEB_BRIDGE_GEMINI_PACING_S": "3",
+}
+if bearer:
+    wanted["FORGE_WEB_BRIDGE_GEMINI_UPSTREAM_BEARER"] = bearer
+lines = path.read_text(encoding="utf-8").splitlines() if path.is_file() else []
+keys = set(wanted)
+kept = [ln for ln in lines if ln.split("=", 1)[0] not in keys]
+kept.extend(f"{k}={v}" for k, v in wanted.items())
+path.write_text("\n".join(kept) + "\n", encoding="utf-8")
+PY
+    umask 022
+  fi
+
   cat >"${UNIT_DIR}/${bridge_unit}" <<EOF
 [Unit]
 Description=Open WebUI web bridge (${slug} / ${provider})
@@ -94,6 +127,7 @@ EnvironmentFile=-${tenant_gw_env}
 Environment=FORGE_WEB_BRIDGE_REQUIRE_BEARER=1
 Environment=FORGE_WEB_BRIDGE_MAX_QUEUE=${FORGE_WEB_BRIDGE_MAX_QUEUE:-4}
 Environment=FORGE_WEB_BRIDGE_TIMEOUT_S=${FORGE_WEB_BRIDGE_TIMEOUT_S:-180}
+Environment=FORGE_WEB_BRIDGE_PACING_S=${FORGE_WEB_BRIDGE_PACING_S:-4}
 Environment=FORGE_WEB_BRIDGE_PROVIDER=${provider}
 Environment=FORGE_WEB_BRIDGE_CDP_URL=http://127.0.0.1:${cdp_port}
 # 0.0.0.0 so forge-open-webui (Docker) can reach bridges via host.docker.internal
