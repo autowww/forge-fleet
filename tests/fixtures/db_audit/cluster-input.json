@@ -1,0 +1,23 @@
+{
+ "run":"synthetic-01","policy":"v1-default","subjects":[
+ {"key":"fleet.demo","kind":"cluster","profiles":["core"],"observations":{
+ "missing_receipts":{"state":"ok","value":1,"refs":["I1"]},
+ "duplicate_targets":{"state":"ok","value":0,"refs":["I2"]},
+ "uncovered_targets":{"state":"ok","value":0,"refs":["I3"]}}},
+ {"key":"demo.writer","kind":"group","profiles":["core","pg16"],"observations":{
+ "excess_writers":{"state":"ok","value":0,"refs":["H1"]},
+ "lagging_replicas":{"state":"ok","value":1,"refs":["H2"]},
+ "unprotected_groups":{"state":"unknown","reason":"receipts_missing"}}},
+ {"key":"demo.instance","kind":"instance","profiles":["core","pg16"],"observations":{
+ "collector_failures":{"state":"ok","value":1,"refs":["S1"]},
+ "slot_pressure_bins":{"state":"na","reason":"outside_role"}}},
+ {"key":"demo.query","kind":"statement","profiles":["core","pg16"],"observations":{
+ "spill_bytes":{"state":"ok","value":3221225472,"refs":["E1"]},
+ "execution_share_bp":{"state":"unknown","reason":"stats_reset"}}},
+ {"key":"demo.fold","kind":"dataset","profiles":["core","ml"],"observations":{
+ "future_inputs":{"state":"ok","value":1,"refs":["M1"]},
+ "immature_labels":{"state":"ok","value":0,"refs":["M2"]}}},
+ {"key":"demo.corpus","kind":"retrieval","profiles":["core","rag"],"observations":{
+ "unauthorized_hits":{"state":"ok","value":0,"refs":["R1"]},
+ "ineligible_evidence":{"state":"ok","value":1,"refs":["R2"]}}}
+ ]}

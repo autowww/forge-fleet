@@ -1,0 +1,191 @@
+{
+  "catalog_sha256": "44036d8a6c9f2e58a5a2d1394fba615bbe91044fe11eb57afa824f0861bcd7bb",
+  "counts": {
+    "FINDING": 5,
+    "NOT_APPLICABLE": 0,
+    "PASS": 1,
+    "UNKNOWN": 8
+  },
+  "coverage_bp": 4285,
+  "coverage_scope": "supplied subjects only",
+  "policy": "v1-default",
+  "results": [
+    {
+      "ai_route": "never",
+      "level": "P1",
+      "metric": "missing_shapes",
+      "predicate": "> 0",
+      "proposal": "Re-export all namespaces and exact types.",
+      "refs": [
+        "inventory.columns",
+        "inventory.tables"
+      ],
+      "rule": "CAT-001",
+      "source": "CAT",
+      "status": "FINDING",
+      "subject": "granite.forge_market",
+      "value": 13,
+      "verify": "Every eligible parent covered."
+    },
+    {
+      "level": "P1",
+      "metric": "rollup_mismatches",
+      "predicate": "> 0",
+      "refs": [
+        "inventory.tables",
+        "manifest.total_bytes",
+        "tables.csv"
+      ],
+      "rule": "CAT-003",
+      "source": "CAT",
+      "status": "PASS",
+      "subject": "granite.forge_market",
+      "value": 0
+    },
+    {
+      "level": "P1",
+      "metric": "missing_business_keys",
+      "predicate": "> 0",
+      "reason": "not_collected",
+      "rule": "CAT-007",
+      "source": "CAT",
+      "status": "UNKNOWN",
+      "subject": "granite.forge_market"
+    },
+    {
+      "level": "P1",
+      "metric": "invalid_indexes",
+      "predicate": "> 0",
+      "reason": "not_collected",
+      "rule": "CAT-009",
+      "source": "CAT",
+      "status": "UNKNOWN",
+      "subject": "granite.forge_market"
+    },
+    {
+      "level": "P1",
+      "metric": "bound_conflicts",
+      "predicate": "> 0",
+      "reason": "not_collected",
+      "rule": "CAT-011",
+      "source": "CAT",
+      "status": "UNKNOWN",
+      "subject": "granite.forge_market"
+    },
+    {
+      "level": "P1",
+      "metric": "dictionary_breaks",
+      "predicate": "> 0",
+      "reason": "not_collected",
+      "rule": "FM-002",
+      "source": "TEST",
+      "status": "UNKNOWN",
+      "subject": "granite.forge_market"
+    },
+    {
+      "level": "P1",
+      "metric": "deadlock_delta",
+      "predicate": "> 0",
+      "reason": "not_collected",
+      "rule": "PG-006",
+      "source": "STAT",
+      "status": "UNKNOWN",
+      "subject": "granite.forge_market"
+    },
+    {
+      "ai_route": "never",
+      "level": "P2",
+      "metric": "fk_tuple_excess",
+      "predicate": "> 0",
+      "proposal": "Export by constraint OID, parent OID and key ordinal.",
+      "refs": [
+        "inventory.fks"
+      ],
+      "rule": "CAT-002",
+      "source": "CAT",
+      "status": "FINDING",
+      "subject": "granite.forge_market",
+      "value": 672,
+      "verify": "Every FK mapping attributable to a constraint."
+    },
+    {
+      "level": "P2",
+      "metric": "stale_unvalidated",
+      "predicate": "> 0",
+      "reason": "not_collected",
+      "rule": "CAT-008",
+      "source": "CAT",
+      "status": "UNKNOWN",
+      "subject": "granite.forge_market"
+    },
+    {
+      "level": "P2",
+      "metric": "equivalent_indexes",
+      "predicate": "> 0",
+      "reason": "not_collected",
+      "rule": "CAT-010",
+      "source": "CAT",
+      "status": "UNKNOWN",
+      "subject": "granite.forge_market"
+    },
+    {
+      "level": "P2",
+      "metric": "expired_legacy_objects",
+      "predicate": "> 0",
+      "reason": "not_collected",
+      "rule": "CAT-012",
+      "source": "REG",
+      "status": "UNKNOWN",
+      "subject": "granite.forge_market"
+    },
+    {
+      "ai_route": "never",
+      "level": "P3",
+      "metric": "text_clock_candidates",
+      "predicate": "> 0",
+      "proposal": "Confirm semantics, timezone and parse failures before proposing typed fields.",
+      "refs": [
+        "inventory.columns"
+      ],
+      "rule": "CAT-004",
+      "source": "CAT",
+      "status": "FINDING",
+      "subject": "granite.forge_market",
+      "value": 117,
+      "verify": "Round-trip valid values and isolate ambiguous ones."
+    },
+    {
+      "ai_route": "never",
+      "level": "P3",
+      "metric": "zero_estimate_large",
+      "predicate": "> 0",
+      "proposal": "Check stats epoch, analysis history, usage and physical components.",
+      "refs": [
+        "inventory.tables"
+      ],
+      "rule": "CAT-005",
+      "source": "CAT",
+      "status": "FINDING",
+      "subject": "granite.forge_market",
+      "value": 8,
+      "verify": "Explain the discrepancy on a representative clone."
+    },
+    {
+      "ai_route": "never",
+      "level": "P3",
+      "metric": "top10_share_bp",
+      "predicate": ">= 9000",
+      "proposal": "Focus plan capture on large objects and confirm actual workload.",
+      "refs": [
+        "inventory.tables"
+      ],
+      "rule": "CAT-006",
+      "source": "CAT",
+      "status": "FINDING",
+      "subject": "granite.forge_market",
+      "value": 9487,
+      "verify": "Attribute I/O and writer cost independently of size."
+    }
+  ],
+  "run": "archive-138"
+}

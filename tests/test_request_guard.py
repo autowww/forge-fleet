@@ -55,6 +55,27 @@ def test_route_registry_health_public() -> None:
     assert spec.scope == "public"
 
 
+def test_fleet_apps_routes_are_admin() -> None:
+    cases = [
+        ("GET", "/v1/fleet-apps/catalog"),
+        ("GET", "/v1/fleet-apps/installed"),
+        ("POST", "/v1/fleet-apps/install"),
+        ("POST", "/v1/fleet-apps/upgrade"),
+        ("POST", "/v1/fleet-apps/install-local"),
+        ("GET", "/v1/fleet-apps/forge-cdp-manager/about"),
+        ("GET", "/v1/fleet-apps/forge-cdp-manager/ui"),
+        ("GET", "/v1/fleet-apps/forge-cdp-manager/data/leases"),
+        ("POST", "/v1/fleet-apps/forge-cdp-manager/actions/release_stale"),
+        ("DELETE", "/v1/fleet-apps/forge-cdp-manager"),
+        ("GET", "/v1/remote-peers/mercury/fleet-apps/forge-cdp-manager/about"),
+    ]
+    for method, path in cases:
+        spec = route_registry.match_route(path, method)
+        assert spec is not None, (method, path)
+        assert spec.scope == "admin", (method, path, spec.scope)
+        assert route_registry.scope_for_path(path, method) == "admin"
+
+
 def test_admin_snapshot_unauthenticated_401(tmp_path: Path) -> None:
     db = tmp_path / "fleet.sqlite"
     store.connect(db).close()
@@ -124,3 +145,27 @@ def test_gateway_proxy_does_not_share_read_budget(tmp_path: Path) -> None:
         listen_host="0.0.0.0",
     )
     assert proxied.http_code != 429
+
+
+def test_capacity_token_cannot_install_fleet_app(tmp_path: Path) -> None:
+    from fleet_server import inbound_tokens
+
+    db = tmp_path / "fleet.sqlite"
+    store.connect(db).close()
+    admin = "admin-token-value-here-32charsxx"
+    _tid, raw = inbound_tokens.issue_token(tmp_path, label="cap", scopes=["read:capacity"])
+    dec = request_guard.evaluate(
+        db_path=db,
+        data_dir=tmp_path,
+        method="POST",
+        path="/v1/fleet-apps/install",
+        headers={"Authorization": f"Bearer {raw}"},
+        peer="203.0.113.8:1234",
+        body=b'{"app_id":"forge-cdp-manager"}',
+        expected_token=admin,
+        loopback_skips_auth=False,
+        listen_host="0.0.0.0",
+    )
+    assert dec.allow is False
+    assert dec.http_code == 403
+    assert dec.body and dec.body.get("error") == "forbidden"

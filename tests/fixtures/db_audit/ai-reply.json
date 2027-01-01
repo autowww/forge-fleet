@@ -1,0 +1,9 @@
+{
+  "case":"C4",
+  "choice":"A",
+  "refs":["E1","E2","E3"],
+  "alternative":"B",
+  "rationale":"Temporary writes are high while route latency remains inside its budget. Inspect the expensive nodes before testing a different batch size.",
+  "uncertainty":"The evidence does not isolate the spill to a specific sort or hash node.",
+  "next_check":"inspect_saved_plan"
+}

@@ -4,6 +4,8 @@
 
 # Required when binding beyond loopback (see forge-fleet README).
 FLEET_BEARER_TOKEN=change-me
+# Optional read-only DB auditor observer password. Never put this value in db-audit-targets.json.
+# FORGE_DB_AUDIT_PG_PASSWORD=
 
 # Optional
 # When Caddy (or another reverse proxy) injects Authorization on loopback, set 1 so /v1/*

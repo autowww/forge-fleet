@@ -178,6 +178,9 @@
             <button class="nav-link" id="fleet-tab-cluster-btn" data-bs-toggle="tab" data-bs-target="#fleet-tab-cluster" type="button" role="tab" aria-controls="fleet-tab-cluster" aria-selected="false" tabindex="-1">Cluster</button>
           </li>
           <li class="nav-item" role="presentation">
+            <button class="nav-link" id="fleet-tab-db-audits-btn" data-bs-toggle="tab" data-bs-target="#fleet-tab-db-audits" type="button" role="tab" aria-controls="fleet-tab-db-audits" aria-selected="false" tabindex="-1">Database audits</button>
+          </li>
+          <li class="nav-item" role="presentation">
             <button class="nav-link" id="fleet-tab-graph-btn" data-bs-toggle="tab" data-bs-target="#fleet-tab-graph" type="button" role="tab" aria-controls="fleet-tab-graph" aria-selected="false" tabindex="-1">Graph</button>
           </li>
           <li class="nav-item" role="presentation">
@@ -578,6 +581,50 @@
               </table>
             </div>
             <div id="fleet-jobs-pager" class="mt-2" aria-label="Recent jobs pagination"></div>
+          </div>
+        </section>
+      </div>
+
+      <div
+        class="tab-pane fade"
+        id="fleet-tab-db-audits"
+        role="tabpanel"
+        aria-labelledby="fleet-tab-db-audits-btn"
+        tabindex="0"
+      >
+        <section class="card mb-3 border-secondary-subtle shadow-sm">
+          <div class="card-body">
+            <div class="d-flex justify-content-between align-items-start gap-2 mb-3">
+              <div>
+                <h2 class="h6 text-uppercase text-body-secondary mb-1">Database audits</h2>
+                <p class="small text-body-secondary mb-0">Read-only cluster findings. Missing evidence stays unknown. No repair actions.</p>
+              </div>
+              <div class="d-flex gap-2">
+                <button type="button" class="btn btn-sm btn-primary" id="fleet-db-audit-start">Run cluster audit</button>
+                <button type="button" class="btn btn-sm btn-outline-secondary" id="fleet-db-audit-export">Export Markdown</button>
+              </div>
+            </div>
+            <div id="fleet-db-audit-error" class="alert alert-danger small d-none"></div>
+            <div class="row g-2 mb-3">
+              <div class="col-6 col-md-3"><div class="small text-body-secondary">Coverage bp</div><div id="fleet-db-audit-coverage">—</div></div>
+              <div class="col-6 col-md-3"><div class="small text-body-secondary">Open P0</div><div id="fleet-db-audit-p0">0</div></div>
+              <div class="col-6 col-md-3"><div class="small text-body-secondary">Open P1</div><div id="fleet-db-audit-p1">0</div></div>
+              <div class="col-6 col-md-3"><div class="small text-body-secondary">Enrolled targets</div><div id="fleet-db-audit-targets-count">0</div></div>
+            </div>
+            <p class="small mb-2">Latest run: <span id="fleet-db-audit-run-state">none</span></p>
+            <h3 class="h6">Enrolled targets</h3>
+            <div id="fleet-db-audit-targets" class="small text-body-secondary mb-3">Loading…</div>
+            <h3 class="h6">Open findings</h3>
+            <div class="table-responsive">
+              <table class="table table-sm align-middle mb-0">
+                <thead class="table-light">
+                  <tr>
+                    <th>Priority</th><th>Rule</th><th>Subject</th><th>Value</th><th>Flag if</th><th>Proposal</th>
+                  </tr>
+                </thead>
+                <tbody id="fleet-db-audit-findings"><tr><td colspan="6" class="text-body-secondary">Open the tab to load findings.</td></tr></tbody>
+              </table>
+            </div>
           </div>
         </section>
       </div>
@@ -1436,6 +1483,7 @@ command -v nvidia-smi &gt;/dev/null &amp;&amp; nvidia-smi -q -d POWER 2&gt;/dev/
   <script src="/admin/benchmarks-view.js"></script>
   <script src="/admin/performance-view.js"></script>
   <script src="/admin/capacity.js"></script>
+  <script src="/admin/db-audits.js"></script>
   <script src="/admin/cluster.js"></script>
   <script src="/admin/ecosystem-graph.js"></script>
   <script src="/admin/console-evidence.js"></script>

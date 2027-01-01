@@ -1,0 +1,62 @@
+{
+  "policy": "v1-default",
+  "run": "archive-138",
+  "subjects": [
+    {
+      "key": "granite.forge_market",
+      "kind": "database",
+      "observations": {
+        "fk_tuple_excess": {
+          "refs": [
+            "inventory.fks"
+          ],
+          "state": "ok",
+          "value": 672
+        },
+        "missing_shapes": {
+          "refs": [
+            "inventory.tables",
+            "inventory.columns"
+          ],
+          "state": "ok",
+          "value": 13
+        },
+        "rollup_mismatches": {
+          "refs": [
+            "inventory.tables",
+            "tables.csv",
+            "manifest.total_bytes"
+          ],
+          "state": "ok",
+          "value": 0
+        },
+        "text_clock_candidates": {
+          "refs": [
+            "inventory.columns"
+          ],
+          "state": "ok",
+          "value": 117
+        },
+        "top10_share_bp": {
+          "refs": [
+            "inventory.tables"
+          ],
+          "state": "ok",
+          "value": 9487
+        },
+        "zero_estimate_large": {
+          "refs": [
+            "inventory.tables"
+          ],
+          "state": "ok",
+          "value": 8
+        }
+      },
+      "profiles": [
+        "core",
+        "pg16",
+        "forge"
+      ]
+    }
+  ]
+}

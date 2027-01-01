@@ -4,6 +4,16 @@ All notable changes to this project are documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+### Added
+
+- Read-only **Database audits** admin tab and `/v1/admin/db-audits` API: pinned 69-rule catalog, cluster inventory, pg16 catalog collector, findings, and sanitized export.
+
+### Fixed
+
+- FAEP `/v1/fleet-apps/*` routes now require **admin** scope in the request guard.
+
 ## [0.3.145] - 2026-10-22
 
 ### Changed

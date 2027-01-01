@@ -1,0 +1,356 @@
+{
+  "catalog_sha256": "44036d8a6c9f2e58a5a2d1394fba615bbe91044fe11eb57afa824f0861bcd7bb",
+  "counts": {
+    "FINDING": 6,
+    "NOT_APPLICABLE": 1,
+    "PASS": 5,
+    "UNKNOWN": 17
+  },
+  "coverage_bp": 3928,
+  "coverage_scope": "supplied subjects only",
+  "policy": "v1-default",
+  "results": [
+    {
+      "level": "P0",
+      "metric": "excess_writers",
+      "predicate": "> 0",
+      "refs": [
+        "H1"
+      ],
+      "rule": "FLT-004",
+      "source": "HA",
+      "status": "PASS",
+      "subject": "demo.writer",
+      "value": 0
+    },
+    {
+      "ai_route": "never",
+      "level": "P0",
+      "metric": "future_inputs",
+      "predicate": "> 0",
+      "proposal": "Quarantine affected evaluation and enforce as-of eligibility.",
+      "refs": [
+        "M1"
+      ],
+      "rule": "ML-001",
+      "source": "TEST",
+      "status": "FINDING",
+      "subject": "demo.fold",
+      "value": 1,
+      "verify": "Late amendments and partial windows never enter prior decisions."
+    },
+    {
+      "level": "P0",
+      "metric": "leaked_features",
+      "predicate": "> 0",
+      "reason": "not_collected",
+      "rule": "ML-002",
+      "source": "TEST",
+      "status": "UNKNOWN",
+      "subject": "demo.fold"
+    },
+    {
+      "level": "P0",
+      "metric": "immature_labels",
+      "predicate": "> 0",
+      "refs": [
+        "M2"
+      ],
+      "rule": "ML-003",
+      "source": "TEST",
+      "status": "PASS",
+      "subject": "demo.fold",
+      "value": 0
+    },
+    {
+      "level": "P0",
+      "metric": "unprotected_groups",
+      "predicate": "> 0",
+      "reason": "receipts_missing",
+      "rule": "PG-012",
+      "source": "HA",
+      "status": "UNKNOWN",
+      "subject": "demo.writer"
+    },
+    {
+      "level": "P0",
+      "metric": "unauthorized_hits",
+      "predicate": "> 0",
+      "refs": [
+        "R1"
+      ],
+      "rule": "RAG-001",
+      "source": "TEST",
+      "status": "PASS",
+      "subject": "demo.corpus",
+      "value": 0
+    },
+    {
+      "ai_route": "never",
+      "level": "P0",
+      "metric": "ineligible_evidence",
+      "predicate": "> 0",
+      "proposal": "Apply temporal eligibility to every retrieval branch.",
+      "refs": [
+        "R2"
+      ],
+      "rule": "RAG-002",
+      "source": "TEST",
+      "status": "FINDING",
+      "subject": "demo.corpus",
+      "value": 1,
+      "verify": "Amendment and withdrawal tests pass for prior and current times."
+    },
+    {
+      "ai_route": "never",
+      "level": "P1",
+      "metric": "missing_receipts",
+      "predicate": "> 0",
+      "proposal": "Repair inventory routing or service reachability.",
+      "refs": [
+        "I1"
+      ],
+      "rule": "FLT-001",
+      "source": "INV",
+      "status": "FINDING",
+      "subject": "fleet.demo",
+      "value": 1,
+      "verify": "One receipt per expected target on retry."
+    },
+    {
+      "level": "P1",
+      "metric": "duplicate_targets",
+      "predicate": "> 0",
+      "refs": [
+        "I2"
+      ],
+      "rule": "FLT-002",
+      "source": "INV",
+      "status": "PASS",
+      "subject": "fleet.demo",
+      "value": 0
+    },
+    {
+      "level": "P1",
+      "metric": "replica_deficit",
+      "predicate": "> 0",
+      "reason": "not_collected",
+      "rule": "FLT-005",
+      "source": "HA",
+      "status": "UNKNOWN",
+      "subject": "demo.writer"
+    },
+    {
+      "level": "P1",
+      "metric": "unexpected_drift",
+      "predicate": "> 0",
+      "reason": "not_collected",
+      "rule": "FLT-006",
+      "source": "CAT",
+      "status": "UNKNOWN",
+      "subject": "demo.writer"
+    },
+    {
+      "ai_route": "never",
+      "level": "P1",
+      "metric": "collector_failures",
+      "predicate": "> 0",
+      "proposal": "Restore minimal visibility or lower collection cost.",
+      "refs": [
+        "S1"
+      ],
+      "rule": "FLT-007",
+      "source": "INV",
+      "status": "FINDING",
+      "subject": "demo.instance",
+      "value": 1,
+      "verify": "Rerun succeeds within budget."
+    },
+    {
+      "level": "P1",
+      "metric": "observer_overreach",
+      "predicate": "> 0",
+      "reason": "not_collected",
+      "rule": "FLT-008",
+      "source": "INV",
+      "status": "UNKNOWN",
+      "subject": "demo.instance"
+    },
+    {
+      "level": "P1",
+      "metric": "pool_pressure_bins",
+      "predicate": ">= 3",
+      "reason": "not_collected",
+      "rule": "FLT-012",
+      "source": "HIST",
+      "status": "UNKNOWN",
+      "subject": "demo.instance"
+    },
+    {
+      "level": "P1",
+      "metric": "missing_manifest_fields",
+      "predicate": "> 0",
+      "reason": "not_collected",
+      "rule": "ML-004",
+      "source": "REG",
+      "status": "UNKNOWN",
+      "subject": "demo.fold"
+    },
+    {
+      "level": "P1",
+      "metric": "parity_failures",
+      "predicate": "> 0",
+      "reason": "not_collected",
+      "rule": "ML-005",
+      "source": "TEST",
+      "status": "UNKNOWN",
+      "subject": "demo.fold"
+    },
+    {
+      "level": "P1",
+      "metric": "broken_lineage",
+      "predicate": "> 0",
+      "reason": "not_collected",
+      "rule": "ML-006",
+      "source": "REG",
+      "status": "UNKNOWN",
+      "subject": "demo.fold"
+    },
+    {
+      "level": "P1",
+      "metric": "slot_pressure_bins",
+      "predicate": ">= 3",
+      "reason": "outside_role",
+      "rule": "PG-009",
+      "source": "HA",
+      "status": "NOT_APPLICABLE",
+      "subject": "demo.instance"
+    },
+    {
+      "ai_route": "conflict",
+      "level": "P1",
+      "metric": "lagging_replicas",
+      "predicate": "> 0",
+      "proposal": "Review bandwidth, apply capacity and stale-read routing.",
+      "refs": [
+        "H2"
+      ],
+      "rule": "PG-010",
+      "source": "HA",
+      "status": "FINDING",
+      "subject": "demo.writer",
+      "value": 1,
+      "verify": "Replica meets freshness and durability objectives."
+    },
+    {
+      "level": "P1",
+      "metric": "archive_gaps",
+      "predicate": "> 0",
+      "reason": "not_collected",
+      "rule": "PG-011",
+      "source": "HA",
+      "status": "UNKNOWN",
+      "subject": "demo.writer"
+    },
+    {
+      "level": "P1",
+      "metric": "restore_violations",
+      "predicate": "> 0",
+      "reason": "not_collected",
+      "rule": "PG-013",
+      "source": "HA",
+      "status": "UNKNOWN",
+      "subject": "demo.writer"
+    },
+    {
+      "level": "P1",
+      "metric": "unresolved_citations",
+      "predicate": "> 0",
+      "reason": "not_collected",
+      "rule": "RAG-003",
+      "source": "TEST",
+      "status": "UNKNOWN",
+      "subject": "demo.corpus"
+    },
+    {
+      "level": "P1",
+      "metric": "incompatible_vectors",
+      "predicate": "> 0",
+      "reason": "not_collected",
+      "rule": "RAG-004",
+      "source": "REG",
+      "status": "UNKNOWN",
+      "subject": "demo.corpus"
+    },
+    {
+      "level": "P1",
+      "metric": "wrong_numeric_answers",
+      "predicate": "> 0",
+      "reason": "not_collected",
+      "rule": "RAG-006",
+      "source": "TEST",
+      "status": "UNKNOWN",
+      "subject": "demo.corpus"
+    },
+    {
+      "level": "P2",
+      "metric": "uncovered_targets",
+      "predicate": "> 0",
+      "refs": [
+        "I3"
+      ],
+      "rule": "FLT-003",
+      "source": "INV",
+      "status": "PASS",
+      "subject": "fleet.demo",
+      "value": 0
+    },
+    {
+      "ai_route": "conflict",
+      "level": "P2",
+      "metric": "spill_bytes",
+      "predicate": ">= 1073741824",
+      "proposal": "Inspect sort and hash nodes, row width and concurrency.",
+      "refs": [
+        "E1"
+      ],
+      "rule": "PG-004",
+      "source": "STAT",
+      "status": "FINDING",
+      "subject": "demo.query",
+      "value": 3221225472,
+      "verify": "Lower temp writes without aggregate memory pressure."
+    },
+    {
+      "level": "P2",
+      "metric": "execution_share_bp",
+      "predicate": ">= 2000",
+      "reason": "stats_reset",
+      "rule": "PG-005",
+      "source": "STAT",
+      "status": "UNKNOWN",
+      "subject": "demo.query"
+    },
+    {
+      "level": "P2",
+      "metric": "recall_loss_bp",
+      "predicate": "> 500",
+      "reason": "not_collected",
+      "rule": "RAG-005",
+      "source": "LAB",
+      "status": "UNKNOWN",
+      "subject": "demo.corpus"
+    },
+    {
+      "level": "P2",
+      "metric": "fallback_gaps",
+      "predicate": "> 0",
+      "reason": "not_collected",
+      "rule": "RAG-007",
+      "source": "TEST",
+      "status": "UNKNOWN",
+      "subject": "demo.corpus"
+    }
+  ],
+  "run": "synthetic-01"
+}

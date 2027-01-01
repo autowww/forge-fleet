@@ -725,6 +725,22 @@ class FleetHandler(BaseHTTPRequestHandler):
             return True
         return False
 
+    def _send_db_audits(self, method: str, path: str, body: dict | None = None) -> None:
+        if not self._auth_ok():
+            self._send_unauthorized()
+            return
+        from fleet_server.db_audit import http as db_audit_http
+
+        code, payload = db_audit_http.dispatch(
+            method,
+            path,
+            data_dir=self._data_dir(),
+            db_path=self.server.db_path,
+            body=body,
+            query=urlparse(self.path).query,
+        )
+        self._send(code, payload)
+
     def _apply_request_guard(self, method: str, path: str, body: bytes = b"") -> bool:
         from fleet_server import request_guard
 
@@ -764,6 +780,17 @@ class FleetHandler(BaseHTTPRequestHandler):
         if m_guard:
             peer_id = m_guard.group(1)
             code, body, ctype = remote_peers.proxy_get(data_dir, peer_id, "/v1/admin/guardian")
+            self._send_proxy_body(code, body, ctype)
+            return True
+        m_dbaudit = re.match(r"^/v1/remote-peers/([^/]+)/admin/db-audits$", path)
+        m_dbaudit_sub = re.match(r"^/v1/remote-peers/([^/]+)/admin/db-audits/(.+)$", path)
+        if m_dbaudit or m_dbaudit_sub:
+            match = m_dbaudit or m_dbaudit_sub
+            peer_id = match.group(1)
+            suffix = match.group(2).strip("/") if m_dbaudit_sub else ""
+            upstream = "/v1/admin/db-audits" + (f"/{suffix}" if suffix else "")
+            query = urlparse(self.path).query
+            code, body, ctype = remote_peers.proxy_get(data_dir, peer_id, upstream, query=query)
             self._send_proxy_body(code, body, ctype)
             return True
         m_snap = re.match(r"^/v1/remote-peers/([^/]+)/snapshot$", path)
@@ -1042,6 +1069,14 @@ class FleetHandler(BaseHTTPRequestHandler):
                 self.end_headers()
                 return
             self._serve_admin_shell()
+            return
+        if path == "/admin/db-audits.js":
+            try:
+                audit_js = resources.files("fleet_server").joinpath("static/db-audits.js").read_bytes()
+            except OSError:
+                self._send_raw(404, b"", "text/plain; charset=utf-8")
+                return
+            self._send_raw(200, audit_js, "application/javascript; charset=utf-8")
             return
         if path == "/admin/capacity.js":
             try:
@@ -1583,6 +1618,27 @@ class FleetHandler(BaseHTTPRequestHandler):
                 return
             out = space_guardian.space_status(self._data_dir(), self.server.db_path)
             self._send(200, out)
+            return
+        if path == "/v1/admin/db-audits":
+            self._send_db_audits("GET", path)
+            return
+        if path == "/v1/admin/db-audits/targets":
+            self._send_db_audits("GET", path)
+            return
+        if path == "/v1/admin/db-audits/runs":
+            self._send_db_audits("GET", path)
+            return
+        if path == "/v1/admin/db-audits/findings":
+            self._send_db_audits("GET", path)
+            return
+        if path == "/v1/admin/db-audits/catalog":
+            self._send_db_audits("GET", path)
+            return
+        if re.match(r"^/v1/admin/db-audits/runs/([^/]+)/export$", path):
+            self._send_db_audits("GET", path)
+            return
+        if re.match(r"^/v1/admin/db-audits/runs/([^/]+)$", path):
+            self._send_db_audits("GET", path)
             return
         if path == "/v1/admin/cursor-cli/status":
             if not self._auth_ok():
@@ -2278,6 +2334,21 @@ class FleetHandler(BaseHTTPRequestHandler):
             finally:
                 conn.close()
             self._send(200, {"ok": True})
+            return
+        if path == "/v1/admin/db-audits/targets":
+            self._send_db_audits("POST", path, body if isinstance(body, dict) else {})
+            return
+        if path == "/v1/admin/db-audits/runs":
+            self._send_db_audits("POST", path, body if isinstance(body, dict) else {})
+            return
+        if path == "/v1/admin/db-audits/collect":
+            self._send_db_audits("POST", path, body if isinstance(body, dict) else {})
+            return
+        if re.match(r"^/v1/admin/db-audits/runs/([^/]+)/cancel$", path):
+            self._send_db_audits("POST", path, body if isinstance(body, dict) else {})
+            return
+        if re.match(r"^/v1/admin/db-audits/findings/([^/]+)/disposition$", path):
+            self._send_db_audits("POST", path, body if isinstance(body, dict) else {})
             return
         if path.startswith("/v1/") and not self._v1_skip_guard(path):
             if not self._auth_ok():

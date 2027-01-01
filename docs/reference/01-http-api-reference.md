@@ -22,6 +22,7 @@ Feature docs (details beyond this table): [CONTAINER-TEMPLATES.md](../build-201/
 | GET | `/admin/theme.css` | none | Legacy minimal CSS. |
 | GET | `/admin/ks/{path}` | none | Kitchensink `css/` and `js/` assets only. |
 | GET | `/admin/static/{path}` | none | Packaged static (e.g. `gpu-logos/*.png`). |
+| GET | `/admin/db-audits.js` | none | Database audits tab script. |
 | GET | `/v1/jobs/{id}/workspace-worker-bundle` | worker | Returns `argv` / `cwd` from `meta.workspace_worker_bundle`. |
 | POST | `/v1/jobs/{id}/workspace-worker-progress` | worker | Merge JSON progress into job. |
 | POST | `/v1/jobs/{id}/workspace-worker-complete` | worker | Final JSON result for worker bridge. |
@@ -176,6 +177,18 @@ Feature docs (details beyond this table): [CONTAINER-TEMPLATES.md](../build-201/
 | GET | `/v1/admin/guardian` | bearer | Proxy to local fleet-guardian: open findings and savings (disk bytes, core-seconds, kWh). |
 | POST | `/v1/admin/guardian/findings/{id}/decision` | bearer | `decision`: `approve`, `always`, `never`, or `hold`. |
 | GET | `/v1/remote-peers/{id}/admin/guardian` | bearer | Proxy to a peer's guardian summary. |
+| GET | `/v1/admin/db-audits` | bearer | Database audit overview: latest run, open P0/P1 counts, enrolled targets. |
+| GET | `/v1/admin/db-audits/targets` | bearer | Enrolled audit targets and frozen cluster inventory. |
+| POST | `/v1/admin/db-audits/targets` | bearer | Enroll or update a target. Body must not include DSN, host, password, or SQL. |
+| POST | `/v1/admin/db-audits/collect` | bearer | Local host collection used by cluster runs. |
+| GET | `/v1/admin/db-audits/runs` | bearer | Recent audit runs. |
+| POST | `/v1/admin/db-audits/runs` | bearer | Start a manual run (`scope`: `cluster` or `local`). |
+| GET | `/v1/admin/db-audits/runs/{id}` | bearer | Run receipts and deterministic results. |
+| POST | `/v1/admin/db-audits/runs/{id}/cancel` | bearer | Cancel an unsealed run. |
+| GET | `/v1/admin/db-audits/runs/{id}/export` | bearer | Sanitized JSON or Markdown export. |
+| GET | `/v1/admin/db-audits/findings` | bearer | Finding history. |
+| POST | `/v1/admin/db-audits/findings/{id}/disposition` | bearer | Record `reviewed`, `accepted_risk`, or `open`. |
+| GET | `/v1/admin/db-audits/catalog` | bearer | Compiled 69-rule catalog. |
 | GET | `/v1/admin/space` | bearer | Space Guardian status: disk pressure, tier labels, last/next run, orphan/quarantine volumes. |
 | POST | `/v1/admin/space/run` | bearer | Run Space Guardian tier (`tier` 0 or 1, `dry_run` default **true**). Skips when upgrade/rollout active. |
 | POST | `/v1/admin/space/approve` | bearer | Approve deletion of a quarantined orphan volume (`volume_name`). |

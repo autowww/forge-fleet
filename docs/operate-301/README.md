@@ -26,6 +26,7 @@
 | Telemetry, SLOs, alerting | **[Observability & SLOs](07-observability-and-slos.md)** |
 | Production / enterprise go-live | **[Enterprise deployment checklist](08-enterprise-deployment-checklist.md)** |
 | Disk self-healing (Space Guardian) | **[Space Guardian](../maintainers/06-space-guardian.md)** |
+| Read-only cluster database audits | **[Database audits](../operate/db-audits.md)** |
 | RAM parking (Memory Guardian) | **[Memory Guardian](../maintainers/07-memory-guardian.md)** |
 | Host cleanup inventory / apply | **`GET /v1/admin/cleanup-inventory`**, **`POST /v1/admin/cleanup`** — [HTTP API](../reference/01-http-api-reference.md) |
 | Fleet environment provisioning | **[Environments](../operate/environments.md)** · ADR **[Fleet environments](../adr/adr-fleet-environments.md)** |

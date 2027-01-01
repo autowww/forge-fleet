@@ -357,6 +357,91 @@ ROUTE_SPECS: tuple[RouteSpec, ...] = (
         "read",
         "service_vision",
     ),
+    RouteSpec(_p("/v1/admin/db-audits"), frozenset({"GET"}), "admin", "read", "admin_db_audits"),
+    RouteSpec(_p("/v1/admin/db-audits/targets"), frozenset({"GET"}), "admin", "read", "admin_db_audits_targets"),
+    RouteSpec(_p("/v1/admin/db-audits/targets"), frozenset({"POST"}), "admin", "mutate", "admin_db_audits_enroll"),
+    RouteSpec(_p("/v1/admin/db-audits/collect"), frozenset({"POST"}), "admin", "heavy", "admin_db_audits_collect"),
+    RouteSpec(_p("/v1/admin/db-audits/runs"), frozenset({"GET"}), "admin", "read", "admin_db_audits_runs"),
+    RouteSpec(_p("/v1/admin/db-audits/runs"), frozenset({"POST"}), "admin", "heavy", "admin_db_audits_start"),
+    RouteSpec(_p("/v1/admin/db-audits/runs/[^/]+"), frozenset({"GET"}), "admin", "read", "admin_db_audits_run"),
+    RouteSpec(
+        _p("/v1/admin/db-audits/runs/[^/]+/export"),
+        frozenset({"GET"}),
+        "admin",
+        "read",
+        "admin_db_audits_export",
+    ),
+    RouteSpec(
+        _p("/v1/admin/db-audits/runs/[^/]+/cancel"),
+        frozenset({"POST"}),
+        "admin",
+        "mutate",
+        "admin_db_audits_cancel",
+    ),
+    RouteSpec(_p("/v1/admin/db-audits/findings"), frozenset({"GET"}), "admin", "read", "admin_db_audits_findings"),
+    RouteSpec(
+        _p("/v1/admin/db-audits/findings/[^/]+/disposition"),
+        frozenset({"POST"}),
+        "admin",
+        "mutate",
+        "admin_db_audits_disposition",
+    ),
+    RouteSpec(_p("/v1/admin/db-audits/catalog"), frozenset({"GET"}), "admin", "read", "admin_db_audits_catalog"),
+    RouteSpec(
+        _p("/v1/remote-peers/[^/]+/admin/db-audits"),
+        frozenset({"GET"}),
+        "admin",
+        "read",
+        "remote_peer_db_audits",
+    ),
+    RouteSpec(
+        _p("/v1/remote-peers/[^/]+/admin/db-audits/.+"),
+        frozenset({"GET"}),
+        "admin",
+        "read",
+        "remote_peer_db_audits_sub",
+    ),
+    RouteSpec(_p("/v1/fleet-apps/catalog"), frozenset({"GET"}), "admin", "read", "fleet_apps_catalog"),
+    RouteSpec(_p("/v1/fleet-apps/installed"), frozenset({"GET"}), "admin", "read", "fleet_apps_installed"),
+    RouteSpec(_p("/v1/fleet-apps/install"), frozenset({"POST"}), "admin", "mutate", "fleet_apps_install"),
+    RouteSpec(_p("/v1/fleet-apps/upgrade"), frozenset({"POST"}), "admin", "mutate", "fleet_apps_upgrade"),
+    RouteSpec(
+        _p("/v1/fleet-apps/install-local"),
+        frozenset({"POST"}),
+        "admin",
+        "upload",
+        "fleet_apps_install_local",
+    ),
+    RouteSpec(
+        _p("/v1/fleet-apps/[^/]+/about"),
+        frozenset({"GET"}),
+        "admin",
+        "read",
+        "fleet_apps_about",
+    ),
+    RouteSpec(_p("/v1/fleet-apps/[^/]+/ui"), frozenset({"GET"}), "admin", "read", "fleet_apps_ui"),
+    RouteSpec(
+        _p("/v1/fleet-apps/[^/]+/data/[^/]+"),
+        frozenset({"GET"}),
+        "admin",
+        "read",
+        "fleet_apps_data",
+    ),
+    RouteSpec(
+        _p("/v1/fleet-apps/[^/]+/actions/[^/]+"),
+        frozenset({"POST"}),
+        "admin",
+        "mutate",
+        "fleet_apps_action",
+    ),
+    RouteSpec(_p("/v1/fleet-apps/[^/]+"), frozenset({"DELETE"}), "admin", "mutate", "fleet_apps_uninstall"),
+    RouteSpec(
+        _p("/v1/remote-peers/[^/]+/fleet-apps/[^/]+/about"),
+        frozenset({"GET"}),
+        "admin",
+        "read",
+        "remote_peer_fleet_apps_about",
+    ),
 )
 
 
@@ -397,6 +482,8 @@ def scope_for_path(path: str, method: str) -> Scope:
             return "deploy:plan"
         return "deploy:read"
     if path.startswith("/v1/admin/"):
+        return "admin"
+    if path.startswith("/v1/fleet-apps"):
         return "admin"
     if path.startswith("/v1/"):
         return "read:capacity"

@@ -25,6 +25,17 @@ def test_admin_no_fleet_app_tab_quote_regression() -> None:
     assert "REMOTE_GIT_POLL_MS" in html
 
 
+def test_admin_db_audits_tab() -> None:
+    html = ADMIN.read_text(encoding="utf-8")
+    assert 'id="fleet-tab-db-audits-btn"' in html
+    assert 'id="fleet-tab-db-audits"' in html
+    assert "/admin/db-audits.js" in html
+    js = (ADMIN.parent / "db-audits.js").read_text(encoding="utf-8")
+    assert "/v1/admin/db-audits/runs" in js
+    assert "Run cluster audit" in ADMIN.read_text(encoding="utf-8")
+    assert "btn-danger" not in js
+
+
 def test_admin_remote_scope_ui() -> None:
     html = ADMIN.read_text(encoding="utf-8")
     assert 'id="fleet-scope-select"' in html

@@ -73,6 +73,15 @@ def _regex_to_openapi_paths(patt: str) -> list[str]:
         return ["/v1/fleet-apps/{id}/actions/{action}"]
     if inner == "/v1/fleet-apps/([^/]+)":
         return ["/v1/fleet-apps/{id}"]
+    if inner == r"/admin/(admin-console\.css|console-[a-z0-9-]+\.js)":
+        return []
+    if inner == r"/v1/(jobs/[^/]+/workspace|migrations/[^/]+/data-bundle(?:/chunks/\d+)?|container-templates/[^/]+/package)":
+        return [
+            "/v1/jobs/{id}/workspace",
+            "/v1/migrations/{id}/data-bundle",
+            "/v1/migrations/{id}/data-bundle/chunks/{n}",
+            "/v1/container-templates/{id}/package",
+        ]
 
     s = inner
     while "([^/]+)" in s:

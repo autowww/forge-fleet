@@ -152,149 +152,319 @@
   "paths": {
     "/v1/fleet-deployer/health": {
       "get": {
-        "tags": ["v1-fleet-deployer"],
+        "tags": [
+          "v1-fleet-deployer"
+        ],
         "summary": "fleet-deployer health",
         "operationId": "getFleetDeployerHealth",
-        "security": [{"bearerAuth": []}],
-        "responses": {"200": {"description": "fleet-deployer liveness"}}
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "fleet-deployer liveness"
+          }
+        }
       }
     },
     "/v1/fleet-deployer/inventory": {
       "get": {
-        "tags": ["v1-fleet-deployer"],
+        "tags": [
+          "v1-fleet-deployer"
+        ],
         "summary": "fleet-deployer inventory",
         "operationId": "getFleetDeployerInventory",
-        "security": [{"bearerAuth": []}],
-        "responses": {"200": {"description": "Catalog joined with Fleet schema"}}
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Catalog joined with Fleet schema"
+          }
+        }
       }
     },
     "/v1/fleet-deployer/compatibility": {
       "get": {
-        "tags": ["v1-fleet-deployer"],
+        "tags": [
+          "v1-fleet-deployer"
+        ],
         "summary": "fleet-deployer compatibility",
         "operationId": "getFleetDeployerCompatibility",
-        "security": [{"bearerAuth": []}],
-        "responses": {"200": {"description": "Compatibility verdict"}}
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Compatibility verdict"
+          }
+        }
       }
     },
     "/v1/fleet-deployer/catalog": {
       "get": {
-        "tags": ["v1-fleet-deployer"],
+        "tags": [
+          "v1-fleet-deployer"
+        ],
         "summary": "fleet-deployer catalog",
         "operationId": "getFleetDeployerCatalog",
-        "security": [{"bearerAuth": []}],
-        "responses": {"200": {"description": "Opted-in catalog"}}
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Opted-in catalog"
+          }
+        }
       },
       "put": {
-        "tags": ["v1-fleet-deployer"],
+        "tags": [
+          "v1-fleet-deployer"
+        ],
         "summary": "Replace fleet-deployer catalog",
         "operationId": "putFleetDeployerCatalog",
-        "security": [{"bearerAuth": []}],
-        "responses": {"200": {"description": "Saved catalog"}}
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Saved catalog"
+          }
+        }
       }
     },
     "/v1/fleet-deployer/plans": {
       "get": {
-        "tags": ["v1-fleet-deployer"],
+        "tags": [
+          "v1-fleet-deployer"
+        ],
         "summary": "List fleet-deployer plans",
         "operationId": "listFleetDeployerPlans",
-        "security": [{"bearerAuth": []}],
-        "responses": {"200": {"description": "Plan list"}}
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Plan list"
+          }
+        }
       },
       "post": {
-        "tags": ["v1-fleet-deployer"],
+        "tags": [
+          "v1-fleet-deployer"
+        ],
         "summary": "Create fleet-deployer plan",
         "operationId": "createFleetDeployerPlan",
-        "security": [{"bearerAuth": []}],
-        "responses": {"200": {"description": "Created plan"}}
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Created plan"
+          }
+        }
       }
     },
     "/v1/fleet-deployer/plans/{id}": {
       "get": {
-        "tags": ["v1-fleet-deployer"],
+        "tags": [
+          "v1-fleet-deployer"
+        ],
         "summary": "Get fleet-deployer plan",
         "operationId": "getFleetDeployerPlan",
-        "security": [{"bearerAuth": []}],
-        "responses": {"200": {"description": "Plan record"}}
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Plan record"
+          }
+        }
       }
     },
     "/v1/fleet-deployer/plans/{id}/log": {
       "get": {
-        "tags": ["v1-fleet-deployer"],
+        "tags": [
+          "v1-fleet-deployer"
+        ],
         "summary": "fleet-deployer plan log",
         "operationId": "getFleetDeployerPlanLog",
-        "security": [{"bearerAuth": []}],
-        "responses": {"200": {"description": "Plan log"}}
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Plan log"
+          }
+        }
       }
     },
     "/v1/fleet-deployer/plans/{id}/confirm": {
       "post": {
-        "tags": ["v1-fleet-deployer"],
+        "tags": [
+          "v1-fleet-deployer"
+        ],
         "summary": "Confirm breaking fleet-deployer plan",
         "operationId": "confirmFleetDeployerPlan",
-        "security": [{"bearerAuth": []}],
-        "responses": {"200": {"description": "Confirmed plan"}}
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Confirmed plan"
+          }
+        }
       }
     },
     "/v1/fleet-deployer/plans/{id}/execute": {
       "post": {
-        "tags": ["v1-fleet-deployer"],
+        "tags": [
+          "v1-fleet-deployer"
+        ],
         "summary": "Execute fleet-deployer plan",
         "operationId": "executeFleetDeployerPlan",
-        "security": [{"bearerAuth": []}],
-        "responses": {"200": {"description": "Executed plan"}}
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Executed plan"
+          }
+        }
       }
     },
     "/v1/fleet-deployer/plans/{id}/cancel": {
       "post": {
-        "tags": ["v1-fleet-deployer"],
+        "tags": [
+          "v1-fleet-deployer"
+        ],
         "summary": "Cancel fleet-deployer plan",
         "operationId": "cancelFleetDeployerPlan",
-        "security": [{"bearerAuth": []}],
-        "responses": {"200": {"description": "Cancelled plan"}}
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Cancelled plan"
+          }
+        }
       }
     },
     "/v1/fleet-deployer/plans/{id}/rollback": {
       "post": {
-        "tags": ["v1-fleet-deployer"],
+        "tags": [
+          "v1-fleet-deployer"
+        ],
         "summary": "Rollback fleet-deployer plan",
         "operationId": "rollbackFleetDeployerPlan",
-        "security": [{"bearerAuth": []}],
-        "responses": {"200": {"description": "Rolled back plan"}}
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Rolled back plan"
+          }
+        }
       }
     },
     "/v1/fleet-deployer/tokens": {
       "get": {
-        "tags": ["v1-fleet-deployer"],
+        "tags": [
+          "v1-fleet-deployer"
+        ],
         "summary": "List fleet-deployer tokens",
         "operationId": "listFleetDeployerTokens",
-        "security": [{"bearerAuth": []}],
-        "responses": {"200": {"description": "Token list without secrets"}}
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Token list without secrets"
+          }
+        }
       },
       "post": {
-        "tags": ["v1-fleet-deployer"],
+        "tags": [
+          "v1-fleet-deployer"
+        ],
         "summary": "Issue fleet-deployer initiator token",
         "operationId": "issueFleetDeployerToken",
-        "security": [{"bearerAuth": []}],
-        "responses": {"200": {"description": "Issued token"}}
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Issued token"
+          }
+        }
       }
     },
     "/v1/fleet-deployer/tokens/{id}": {
       "delete": {
-        "tags": ["v1-fleet-deployer"],
+        "tags": [
+          "v1-fleet-deployer"
+        ],
         "summary": "Revoke fleet-deployer token",
         "operationId": "revokeFleetDeployerToken",
-        "security": [{"bearerAuth": []}],
-        "responses": {"200": {"description": "Revoked"}}
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Revoked"
+          }
+        }
       }
     },
     "/v1/fleet-deployer/runtime/{id}": {
       "get": {
-        "tags": ["v1-fleet-deployer"],
+        "tags": [
+          "v1-fleet-deployer"
+        ],
         "summary": "fleet-deployer runtime stamp",
         "operationId": "getFleetDeployerRuntime",
-        "security": [{"bearerAuth": []}],
-        "responses": {"200": {"description": "Runtime version stamp"}}
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Runtime version stamp"
+          }
+        }
       }
     },
     "/admin": {
@@ -3701,88 +3871,166 @@
     },
     "/pg-relay": {
       "get": {
-        "tags": ["v1"],
+        "tags": [
+          "v1"
+        ],
         "summary": "GET /pg-relay",
         "operationId": "getPgRelay",
         "description": "WebSocket bridge to Granite DEV Postgres. Requires the relay secret.",
         "responses": {
-          "101": { "description": "Switching Protocols." },
-          "401": { "description": "Unauthorized." }
+          "101": {
+            "description": "Switching Protocols."
+          },
+          "401": {
+            "description": "Unauthorized."
+          }
         }
       }
     },
     "/v1/admin/forge-market-dev-pg-relay": {
       "get": {
-        "tags": ["v1"],
+        "tags": [
+          "v1"
+        ],
         "summary": "GET /v1/admin/forge-market-dev-pg-relay",
         "operationId": "getV1AdminForgeMarketDevPgRelay",
         "description": "DEV Postgres relay status. Never returns the shared secret.",
         "responses": {
           "200": {
             "description": "Success payload (see handbook for fields).",
-            "content": { "application/json": { "schema": { "$ref": "#/components/schemas/FleetJsonSuccess" } } }
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FleetJsonSuccess"
+                }
+              }
+            }
           },
           "401": {
             "description": "Unauthorized.",
-            "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ErrorJson" } } }
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorJson"
+                }
+              }
+            }
           }
         },
-        "security": [{ "bearerAuth": [] }]
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ]
       },
       "post": {
-        "tags": ["v1"],
+        "tags": [
+          "v1"
+        ],
         "summary": "POST /v1/admin/forge-market-dev-pg-relay",
         "operationId": "postV1AdminForgeMarketDevPgRelay",
         "description": "Start, stop, probe, or rotate the DEV Postgres relay secret.",
         "responses": {
           "200": {
             "description": "Success payload (see handbook for fields).",
-            "content": { "application/json": { "schema": { "$ref": "#/components/schemas/FleetJsonSuccess" } } }
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FleetJsonSuccess"
+                }
+              }
+            }
           },
           "401": {
             "description": "Unauthorized.",
-            "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ErrorJson" } } }
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorJson"
+                }
+              }
+            }
           }
         },
-        "security": [{ "bearerAuth": [] }]
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ]
       }
     },
     "/v1/admin/forge-market-dev-retire-app": {
       "post": {
-        "tags": ["v1"],
+        "tags": [
+          "v1"
+        ],
         "summary": "POST /v1/admin/forge-market-dev-retire-app",
         "operationId": "postV1AdminForgeMarketDevRetireApp",
         "description": "Stop the Granite DEV Market Studio app and keep DEV Postgres.",
         "responses": {
           "200": {
             "description": "Success payload (see handbook for fields).",
-            "content": { "application/json": { "schema": { "$ref": "#/components/schemas/FleetJsonSuccess" } } }
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FleetJsonSuccess"
+                }
+              }
+            }
           },
           "401": {
             "description": "Unauthorized.",
-            "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ErrorJson" } } }
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorJson"
+                }
+              }
+            }
           }
         },
-        "security": [{ "bearerAuth": [] }]
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ]
       }
     },
     "/v1/admin/forge-market-dev-subset": {
       "post": {
-        "tags": ["v1"],
+        "tags": [
+          "v1"
+        ],
         "summary": "POST /v1/admin/forge-market-dev-subset",
         "operationId": "postV1AdminForgeMarketDevSubset",
         "description": "Copy the semiconductors + 2-year prod subset into Granite DEV Postgres.",
         "responses": {
           "200": {
             "description": "Success payload (see handbook for fields).",
-            "content": { "application/json": { "schema": { "$ref": "#/components/schemas/FleetJsonSuccess" } } }
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FleetJsonSuccess"
+                }
+              }
+            }
           },
           "401": {
             "description": "Unauthorized.",
-            "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ErrorJson" } } }
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorJson"
+                }
+              }
+            }
           }
         },
-        "security": [{ "bearerAuth": [] }]
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ]
       }
     },
     "/v1/admin/forge-market-studio-rollout-contract": {
@@ -4518,39 +4766,103 @@
     },
     "/v1/mesh/benchmarks/score": {
       "get": {
-        "tags": ["v1"],
+        "tags": [
+          "v1"
+        ],
         "summary": "GET /v1/mesh/benchmarks/score",
         "operationId": "getV1MeshBenchmarksScore",
         "description": "Performance Intelligence view model. Query: baseline, include_snapshots, weights. Handbook: docs/learn-101/11-forge-benchmarks.md.",
         "parameters": [
-          {"name": "baseline", "in": "query", "schema": {"type": "string"}},
-          {"name": "include_snapshots", "in": "query", "schema": {"type": "string", "enum": ["0", "1"]}},
-          {"name": "weights", "in": "query", "schema": {"type": "string"}}
+          {
+            "name": "baseline",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "include_snapshots",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "0",
+                "1"
+              ]
+            }
+          },
+          {
+            "name": "weights",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          }
         ],
         "responses": {
           "200": {
             "description": "Scoring view model with insights.",
-            "content": {"application/json": {"schema": {"$ref": "#/components/schemas/FleetJsonSuccess"}}}
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FleetJsonSuccess"
+                }
+              }
+            }
           },
-          "401": {"description": "Unauthorized.", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ErrorJson"}}}}
+          "401": {
+            "description": "Unauthorized.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorJson"
+                }
+              }
+            }
+          }
         },
-        "security": [{"bearerAuth": []}]
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ]
       }
     },
     "/v1/mesh/benchmarks": {
       "get": {
-        "tags": ["v1"],
+        "tags": [
+          "v1"
+        ],
         "summary": "GET /v1/mesh/benchmarks",
         "operationId": "getV1MeshBenchmarks",
         "description": "Mesh benchmark comparison rows and legacy cluster_score.",
         "responses": {
           "200": {
             "description": "Comparison document.",
-            "content": {"application/json": {"schema": {"$ref": "#/components/schemas/FleetJsonSuccess"}}}
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FleetJsonSuccess"
+                }
+              }
+            }
           },
-          "401": {"description": "Unauthorized.", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ErrorJson"}}}}
+          "401": {
+            "description": "Unauthorized.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorJson"
+                }
+              }
+            }
+          }
         },
-        "security": [{"bearerAuth": []}]
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ]
       }
     },
     "/v1/mesh/capacity": {
@@ -6721,6 +7033,578 @@
         "summary": "GET /v1/route-hints",
         "operationId": "getV1RouteHints",
         "description": "GET /v1/route-hints. Operator narrative: `docs/reference/01-http-api-reference.md`.",
+        "responses": {
+          "200": {
+            "description": "Success payload (see handbook for fields).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FleetJsonSuccess"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorJson"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ]
+      }
+    },
+    "/admin/db-audits.js": {
+      "get": {
+        "tags": [
+          "admin"
+        ],
+        "summary": "GET /admin/db-audits.js",
+        "operationId": "get_admin_db_audits.js",
+        "description": "GET /admin/db-audits.js. Operator narrative: docs/reference/01-http-api-reference.md.",
+        "responses": {
+          "200": {
+            "description": "Success payload (see handbook for fields).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FleetJsonSuccess"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorJson"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ]
+      }
+    },
+    "/v1/admin/db-audits": {
+      "get": {
+        "tags": [
+          "v1"
+        ],
+        "summary": "GET /v1/admin/db-audits",
+        "operationId": "get_v1_admin_db_audits",
+        "description": "GET /v1/admin/db-audits. Operator narrative: docs/reference/01-http-api-reference.md.",
+        "responses": {
+          "200": {
+            "description": "Success payload (see handbook for fields).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FleetJsonSuccess"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorJson"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ]
+      }
+    },
+    "/v1/admin/db-audits/targets": {
+      "get": {
+        "tags": [
+          "v1"
+        ],
+        "summary": "GET /v1/admin/db-audits/targets",
+        "operationId": "get_v1_admin_db_audits_targets",
+        "description": "GET /v1/admin/db-audits/targets. Operator narrative: docs/reference/01-http-api-reference.md.",
+        "responses": {
+          "200": {
+            "description": "Success payload (see handbook for fields).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FleetJsonSuccess"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorJson"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ]
+      },
+      "post": {
+        "tags": [
+          "v1"
+        ],
+        "summary": "POST /v1/admin/db-audits/targets",
+        "operationId": "post_v1_admin_db_audits_targets",
+        "description": "POST /v1/admin/db-audits/targets. Operator narrative: docs/reference/01-http-api-reference.md.",
+        "responses": {
+          "200": {
+            "description": "Success payload (see handbook for fields).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FleetJsonSuccess"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorJson"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "requestBody": {
+          "required": false,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "additionalProperties": true
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/admin/db-audits/collect": {
+      "post": {
+        "tags": [
+          "v1"
+        ],
+        "summary": "POST /v1/admin/db-audits/collect",
+        "operationId": "post_v1_admin_db_audits_collect",
+        "description": "POST /v1/admin/db-audits/collect. Operator narrative: docs/reference/01-http-api-reference.md.",
+        "responses": {
+          "200": {
+            "description": "Success payload (see handbook for fields).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FleetJsonSuccess"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorJson"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "requestBody": {
+          "required": false,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "additionalProperties": true
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/admin/db-audits/runs": {
+      "get": {
+        "tags": [
+          "v1"
+        ],
+        "summary": "GET /v1/admin/db-audits/runs",
+        "operationId": "get_v1_admin_db_audits_runs",
+        "description": "GET /v1/admin/db-audits/runs. Operator narrative: docs/reference/01-http-api-reference.md.",
+        "responses": {
+          "200": {
+            "description": "Success payload (see handbook for fields).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FleetJsonSuccess"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorJson"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ]
+      },
+      "post": {
+        "tags": [
+          "v1"
+        ],
+        "summary": "POST /v1/admin/db-audits/runs",
+        "operationId": "post_v1_admin_db_audits_runs",
+        "description": "POST /v1/admin/db-audits/runs. Operator narrative: docs/reference/01-http-api-reference.md.",
+        "responses": {
+          "200": {
+            "description": "Success payload (see handbook for fields).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FleetJsonSuccess"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorJson"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "requestBody": {
+          "required": false,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "additionalProperties": true
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/admin/db-audits/runs/{id}": {
+      "get": {
+        "tags": [
+          "v1"
+        ],
+        "summary": "GET /v1/admin/db-audits/runs/{id}",
+        "operationId": "get_v1_admin_db_audits_runs_id",
+        "description": "GET /v1/admin/db-audits/runs/{id}. Operator narrative: docs/reference/01-http-api-reference.md.",
+        "responses": {
+          "200": {
+            "description": "Success payload (see handbook for fields).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FleetJsonSuccess"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorJson"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ]
+      }
+    },
+    "/v1/admin/db-audits/runs/{id}/export": {
+      "get": {
+        "tags": [
+          "v1"
+        ],
+        "summary": "GET /v1/admin/db-audits/runs/{id}/export",
+        "operationId": "get_v1_admin_db_audits_runs_id_export",
+        "description": "GET /v1/admin/db-audits/runs/{id}/export. Operator narrative: docs/reference/01-http-api-reference.md.",
+        "responses": {
+          "200": {
+            "description": "Success payload (see handbook for fields).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FleetJsonSuccess"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorJson"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ]
+      }
+    },
+    "/v1/admin/db-audits/runs/{id}/cancel": {
+      "post": {
+        "tags": [
+          "v1"
+        ],
+        "summary": "POST /v1/admin/db-audits/runs/{id}/cancel",
+        "operationId": "post_v1_admin_db_audits_runs_id_cancel",
+        "description": "POST /v1/admin/db-audits/runs/{id}/cancel. Operator narrative: docs/reference/01-http-api-reference.md.",
+        "responses": {
+          "200": {
+            "description": "Success payload (see handbook for fields).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FleetJsonSuccess"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorJson"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": false,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "additionalProperties": true
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/admin/db-audits/findings": {
+      "get": {
+        "tags": [
+          "v1"
+        ],
+        "summary": "GET /v1/admin/db-audits/findings",
+        "operationId": "get_v1_admin_db_audits_findings",
+        "description": "GET /v1/admin/db-audits/findings. Operator narrative: docs/reference/01-http-api-reference.md.",
+        "responses": {
+          "200": {
+            "description": "Success payload (see handbook for fields).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FleetJsonSuccess"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorJson"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ]
+      }
+    },
+    "/v1/admin/db-audits/findings/{id}/disposition": {
+      "post": {
+        "tags": [
+          "v1"
+        ],
+        "summary": "POST /v1/admin/db-audits/findings/{id}/disposition",
+        "operationId": "post_v1_admin_db_audits_findings_id_disposition",
+        "description": "POST /v1/admin/db-audits/findings/{id}/disposition. Operator narrative: docs/reference/01-http-api-reference.md.",
+        "responses": {
+          "200": {
+            "description": "Success payload (see handbook for fields).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FleetJsonSuccess"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorJson"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": false,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "additionalProperties": true
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/admin/db-audits/catalog": {
+      "get": {
+        "tags": [
+          "v1"
+        ],
+        "summary": "GET /v1/admin/db-audits/catalog",
+        "operationId": "get_v1_admin_db_audits_catalog",
+        "description": "GET /v1/admin/db-audits/catalog. Operator narrative: docs/reference/01-http-api-reference.md.",
         "responses": {
           "200": {
             "description": "Success payload (see handbook for fields).",

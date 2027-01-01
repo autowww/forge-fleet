@@ -1,0 +1,8 @@
+{
+  "case":"C4",
+  "rule":"PG-004",
+  "route":"conflict",
+  "facts":{"E1":{"metric":"spill_bytes","value":3221225472},"E2":{"metric":"p95_ms","value":85},"E3":{"metric":"p95_budget_ms","value":150},"E4":{"metric":"calls","value":80}},
+  "options":{"A":"Inspect the existing sanitized plan and sort width","B":"Benchmark smaller batches in an isolated environment"},
+  "allowed_checks":["inspect_saved_plan","compare_batch_sizes"]
+}

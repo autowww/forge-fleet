@@ -140,6 +140,12 @@ def connect(db_path: Path) -> sqlite3.Connection:
     _ensure_migration_tables(conn)
     telemetry_rollup.ensure_rollup_tables(conn)
     try:
+        from fleet_server.db_audit.persist import ensure_tables as ensure_db_audit_tables
+
+        ensure_db_audit_tables(conn)
+    except Exception:
+        pass
+    try:
         from fleet_server import security_store
 
         security_store.ensure_security_tables(conn)
@@ -233,6 +239,10 @@ def _run_fleet_schema_migrations(conn: sqlite3.Connection, from_v: int, to_v: in
             from fleet_server import presence
 
             presence.ensure_table(conn)
+        elif next_v == 12:
+            from fleet_server.db_audit.persist import ensure_tables
+
+            ensure_tables(conn)
         else:
             raise RuntimeError(f"fleet_schema migration missing for {v} -> {next_v}")
         v = next_v
