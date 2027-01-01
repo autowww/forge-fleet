@@ -199,11 +199,229 @@
   }
 
   /* ─── Target map ────────────────────────────────────────────── */
+  /* ─── Schema diagram helpers ────────────────────────────────── */
+  function classifyLayer(subject) {
+    if (subject === "fleet.cluster" || subject.startsWith("fleet.")) return 0;
+    if (subject.startsWith("node.") || subject.startsWith("node:")
+        || subject.startsWith("peer.") || subject.startsWith("peer:")) return 1;
+    return 2;
+  }
+
+  function formatSchemaLabel(id) {
+    var dot = id.indexOf(".");
+    var col = id.indexOf(":");
+    var sep = (dot >= 0 && (col < 0 || dot < col)) ? dot : (col >= 0 ? col : -1);
+    if (sep > 0) {
+      return { main: id.substring(sep + 1), sub: id.substring(0, sep) };
+    }
+    return { main: id, sub: "" };
+  }
+
+  function worstFindingLevel(findings) {
+    var order = { P0: 0, P1: 1, P2: 2, P3: 3 };
+    return findings.reduce(function (w, r) {
+      return (order[r.level] != null && order[r.level] < order[w]) ? r.level : w;
+    }, "P3");
+  }
+
+  function computeRAG(results) {
+    var findings = (results || []).filter(function (r) { return r.status === "FINDING"; });
+    if (!findings.length) {
+      var unknowns = (results || []).filter(function (r) { return r.status === "UNKNOWN"; });
+      if (!results.length || unknowns.length === results.length) return "unknown";
+      return "ok";
+    }
+    var worst = worstFindingLevel(findings);
+    return (worst === "P0" || worst === "P1") ? "critical" : "finding";
+  }
+
+  function renderSchema(results, overview) {
+    var container = el("fleet-db-audit-schema-inner");
+    var metaEl    = el("fleet-db-audit-schema-meta");
+    if (!container) return;
+
+    if (!results || !results.length) {
+      container.innerHTML = '<p class="small text-body-secondary mb-0">Run a cluster audit to populate the schema diagram.</p>';
+      if (metaEl) metaEl.textContent = "";
+      return;
+    }
+
+    /* build node map from results */
+    var nodeMap = {};
+    (results || []).forEach(function (r) {
+      var s = r.subject;
+      if (!nodeMap[s]) {
+        nodeMap[s] = { id: s, results: [], layer: classifyLayer(s), label: formatSchemaLabel(s), missing: false };
+      }
+      nodeMap[s].results.push(r);
+    });
+
+    /* add expected-but-missing instances */
+    var latestRun = _s.overview && _s.overview.latest_run;
+    var expected  = latestRun && latestRun.expected;
+    if (expected) {
+      (expected.expected_instance_ids || []).forEach(function (id) {
+        if (!nodeMap[id]) {
+          nodeMap[id] = { id: id, results: [], layer: classifyLayer(id), label: formatSchemaLabel(id), missing: true };
+        }
+      });
+    }
+
+    /* group by layer */
+    var layers = [[], [], []];
+    Object.keys(nodeMap).forEach(function (k) {
+      var n = nodeMap[k];
+      var l = Math.min(2, Math.max(0, n.layer));
+      layers[l].push(n);
+    });
+    layers.forEach(function (l) { l.sort(function (a, b) { return a.id.localeCompare(b.id); }); });
+
+    /* layout constants */
+    var NODE_W = 152, NODE_H = 80, H_GAP = 20, LAYER_H = 140, PAD = 20;
+    var usedLayers = layers.filter(function (l) { return l.length > 0; });
+    var maxNodes   = Math.max.apply(null, usedLayers.map(function (l) { return l.length; }));
+    var canvasW    = Math.max(480, maxNodes * (NODE_W + H_GAP) - H_GAP + PAD * 2);
+    var canvasH    = usedLayers.length * LAYER_H + NODE_H + PAD;
+
+    /* calculate positions */
+    var positions = {};
+    var layerY    = PAD;
+    layers.forEach(function (layer) {
+      if (!layer.length) return;
+      var totalW = layer.length * (NODE_W + H_GAP) - H_GAP;
+      var startX = Math.round((canvasW - totalW) / 2);
+      layer.forEach(function (node, i) {
+        positions[node.id] = { x: startX + i * (NODE_W + H_GAP), y: layerY };
+      });
+      layerY += LAYER_H;
+    });
+
+    /* build edges */
+    var edges = [];
+    var clusterNode = layers[0][0];
+    if (clusterNode) {
+      layers[1].forEach(function (n) {
+        edges.push({ from: clusterNode.id, to: n.id, missing: n.missing });
+      });
+    }
+    /* instance → database edges */
+    var targetOwner = {};
+    if (expected) {
+      (expected.targets || []).forEach(function (t) { targetOwner[t.id] = t.node; });
+    }
+    layers[2].forEach(function (dbNode) {
+      /* find owning instance: prefer match by hostname */
+      var ownerHost = targetOwner[dbNode.id] || "";
+      var instId    = null;
+      layers[1].forEach(function (inst) {
+        if (!instId && !inst.missing && ownerHost && inst.id.indexOf(ownerHost) >= 0) {
+          instId = inst.id;
+        }
+      });
+      if (!instId && layers[1].length) {
+        instId = layers[1].find(function (n) { return !n.missing; });
+        instId = instId ? instId.id : layers[1][0].id;
+      }
+      if (instId) edges.push({ from: instId, to: dbNode.id, missing: false });
+    });
+
+    /* build SVG edges */
+    var svgPaths = edges.map(function (edge) {
+      var fp = positions[edge.from], tp = positions[edge.to];
+      if (!fp || !tp) return "";
+      var x1 = fp.x + NODE_W / 2, y1 = fp.y + NODE_H;
+      var x2 = tp.x + NODE_W / 2, y2 = tp.y;
+      var dy = (y2 - y1) * 0.45;
+      var dash  = edge.missing ? "4 3" : "none";
+      var color = edge.missing ? "var(--bs-secondary-color)" : "var(--bs-border-color)";
+      return '<path d="M' + x1 + ',' + y1 + ' C' + x1 + ',' + (y1 + dy)
+        + ' ' + x2 + ',' + (y2 - dy) + ' ' + x2 + ',' + y2 + '"'
+        + ' stroke="' + color + '" stroke-width="1.5" fill="none" stroke-dasharray="' + dash + '"/>'
+        + '<polygon points="' + x2 + ',' + y2 + ' ' + (x2 - 5) + ',' + (y2 - 8) + ' ' + (x2 + 5) + ',' + (y2 - 8) + '"'
+        + ' fill="' + color + '"/>';
+    }).join("");
+
+    /* build node HTML */
+    var nodeHtml = Object.keys(nodeMap).map(function (k) {
+      var node = nodeMap[k];
+      var pos  = positions[node.id];
+      if (!pos) return "";
+      var rag      = node.missing ? "missing" : computeRAG(node.results);
+      var findings = node.results.filter(function (r) { return r.status === "FINDING"; });
+      var lbl      = node.label;
+      var foot;
+      if (node.missing) {
+        foot = '<span class="fleet-db-status fleet-db-status--unknown">missing</span>';
+      } else if (findings.length) {
+        foot = levelBadge(worstFindingLevel(findings))
+          + ' <span class="small ms-1">' + findings.length + " finding" + (findings.length !== 1 ? "s" : "") + "</span>";
+      } else {
+        var unknCount = node.results.filter(function(r) { return r.status === "UNKNOWN"; }).length;
+        foot = unknCount === node.results.length && node.results.length > 0
+          ? '<span class="fleet-db-status fleet-db-status--unknown">' + unknCount + " unknown</span>"
+          : '<span class="fleet-db-status fleet-db-status--pass">ok</span>';
+      }
+      return '<button type="button" class="fleet-db-schema-node fleet-db-schema-node--' + rag + '"'
+        + ' data-schema-subject="' + esc(node.id) + '"'
+        + ' style="left:' + pos.x + 'px;top:' + pos.y + 'px"'
+        + ' title="' + esc(node.id) + ' — click to see findings">'
+        + '<div class="fleet-db-schema-node__label">' + esc(lbl.main) + "</div>"
+        + (lbl.sub ? '<div class="fleet-db-schema-node__sub">' + esc(lbl.sub) + "</div>" : "")
+        + '<div class="fleet-db-schema-node__foot">' + foot + "</div>"
+        + "</button>";
+    }).join("");
+
+    container.innerHTML =
+      '<div class="fleet-db-schema-canvas" style="width:' + canvasW + "px;height:" + canvasH + 'px">'
+      + '<svg style="position:absolute;top:0;left:0;width:' + canvasW + "px;height:" + canvasH + 'px;pointer-events:none;overflow:visible" aria-hidden="true">'
+      + svgPaths + "</svg>"
+      + nodeHtml
+      + "</div>";
+
+    if (metaEl) {
+      var total = Object.keys(nodeMap).length;
+      var findings = Object.keys(nodeMap).filter(function(k) { return computeRAG(nodeMap[k].results) !== "ok" && computeRAG(nodeMap[k].results) !== "unknown"; });
+      metaEl.textContent = total + " subject" + (total !== 1 ? "s" : "") + (findings.length ? " · " + findings.length + " with findings" : "");
+    }
+  }
+
+  function openSubjectModal(subjectId) {
+    var results = (_s.results || []).filter(function (r) { return r.subject === subjectId; });
+    var modalEl = el("fleet-db-audit-subject-modal");
+    var bodyEl  = el("fleet-db-audit-subject-body");
+    var titleEl = el("fleet-db-audit-subject-title");
+    if (!modalEl) return;
+    if (titleEl) titleEl.textContent = subjectId;
+    if (bodyEl) {
+      if (!results.length) {
+        bodyEl.innerHTML = '<p class="text-body-secondary small mb-0">No results recorded for this subject in the latest run.</p>';
+      } else {
+        bodyEl.innerHTML =
+          '<div class="table-responsive"><table class="table table-sm table-hover align-middle mb-0">'
+          + '<thead class="table-light"><tr><th>Level</th><th>Status</th><th>Rule</th><th>Value</th><th>Proposal</th></tr></thead>'
+          + "<tbody>"
+          + results.map(function (r) {
+              return "<tr>"
+                + "<td>" + levelBadge(r.level)   + "</td>"
+                + "<td>" + statusChip(r.status)  + "</td>"
+                + '<td class="fleet-mono small">' + esc(r.rule || "—") + "</td>"
+                + '<td class="small fleet-mono">' + esc(r.value != null ? String(r.value) : "—") + "</td>"
+                + '<td class="small text-body-secondary">' + esc(r.proposal || "") + "</td>"
+                + "</tr>";
+            }).join("")
+          + "</tbody></table></div>";
+      }
+    }
+    bootstrap.Modal.getOrCreateInstance(modalEl).show();
+  }
+
   function makeTargetCard(t, resultsByTarget) {
     var res = resultsByTarget ? resultsByTarget[t.id] || [] : [];
     var findingCount  = res.filter(function (r) { return r.status === "FINDING"; }).length;
     var passCount     = res.filter(function (r) { return r.status === "PASS"; }).length;
-    var modifier = t.status_hint || (findingCount > 0 ? "finding" : passCount > 0 ? "ok" : "unknown");
+    /* use computeRAG for correct critical/finding/ok/unknown distinction */
+    var ragStr = res.length ? computeRAG(res) : "unknown";
+    var modifier = t.status_hint || ragStr;
     var tags = (t.tags || []).map(function (g) {
       return '<span class="badge text-bg-secondary fleet-mono" style="font-size:.65rem">' + esc(g) + "</span>";
     }).join(" ");
@@ -220,8 +438,9 @@
 
   function buildResultsByTarget(results) {
     var map = {};
+    /* results use r.subject as the key (e.g. "granite.forge_market") */
     (results || []).forEach(function (r) {
-      var tid = r.target_id || r.target || "";
+      var tid = r.target_id || r.target || r.subject || "";
       if (!map[tid]) map[tid] = [];
       map[tid].push(r);
     });
@@ -594,24 +813,26 @@
   /* ─── Mode switching ────────────────────────────────────────── */
   function setMode(mode) {
     _s.mode = mode;
-    /* mode sections */
-    ["latest", "history", "catalog", "targets"].forEach(function (m) {
-      var s = el("fleet-db-audit-" + (m === "targets" ? "targets-view" : m));
+    /* mode sections — map mode name → element id suffix */
+    ["latest", "history", "schema", "catalog", "targets"].forEach(function (m) {
+      var suffix = m === "targets" ? "targets-view" : m;
+      var s = el("fleet-db-audit-" + suffix);
       if (s) s.classList.toggle("d-none", m !== mode);
     });
     /* mode bar buttons */
     var bar = el("fleet-db-audit-mode-bar");
     if (bar) {
       bar.querySelectorAll("[data-db-mode]").forEach(function (btn) {
-        btn.classList.toggle("active",         btn.dataset.dbMode === mode);
-        btn.classList.toggle("btn-secondary",  btn.dataset.dbMode === mode);
+        btn.classList.toggle("active",                btn.dataset.dbMode === mode);
+        btn.classList.toggle("btn-secondary",         btn.dataset.dbMode === mode);
         btn.classList.toggle("btn-outline-secondary", btn.dataset.dbMode !== mode);
       });
     }
-    /* lazy-load on first visit */
-    if (mode === "history" && !_s.runs) { loadHistory(); }
+    /* lazy-load / render on first visit */
+    if (mode === "history" && !_s.runs)   { loadHistory(); }
     if (mode === "catalog" && !_s.catalog) { loadCatalog(); }
-    if (mode === "targets") { renderTargetsFull(_s.targets); }
+    if (mode === "targets")  { renderTargetsFull(_s.targets); }
+    if (mode === "schema")   { renderSchema(_s.results, _s.overview); }
   }
 
   /* ─── Lazy loaders ──────────────────────────────────────────── */
@@ -844,6 +1065,13 @@
           b.classList.toggle("btn-outline-secondary", v !== _s.catalogFilter);
         });
         renderCatalog(_s.catalog, _s.catalogFilter);
+        return;
+      }
+
+      /* schema diagram node → subject modal */
+      var schemaNode = t.closest("[data-schema-subject]");
+      if (schemaNode && schemaNode.dataset.schemaSubject) {
+        openSubjectModal(schemaNode.dataset.schemaSubject);
         return;
       }
 

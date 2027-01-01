@@ -604,6 +604,7 @@
             <div class="btn-group btn-group-sm" id="fleet-db-audit-mode-bar" role="group" aria-label="View mode">
               <button type="button" class="btn btn-secondary active" data-db-mode="latest">Latest run</button>
               <button type="button" class="btn btn-outline-secondary" data-db-mode="history">History</button>
+              <button type="button" class="btn btn-outline-secondary" data-db-mode="schema">Schema</button>
               <button type="button" class="btn btn-outline-secondary" data-db-mode="catalog">Catalog</button>
               <button type="button" class="btn btn-outline-secondary" data-db-mode="targets">Targets</button>
             </div>
@@ -769,6 +770,26 @@
         </div><!-- /latest -->
 
         <!-- ═══════════════════════════════════════════════════════
+             MODE: SCHEMA DIAGRAM
+             ═══════════════════════════════════════════════════════ -->
+        <div id="fleet-db-audit-schema" class="d-none">
+          <section class="card border-secondary-subtle">
+            <div class="card-body">
+              <div class="fleet-console-toolbar mb-3">
+                <div>
+                  <h3 class="h6 mb-0">Cluster schema diagram</h3>
+                  <p class="small text-body-secondary mb-0">Audit subjects and their RAG status — click any node to see its findings.</p>
+                </div>
+                <span class="small text-body-secondary" id="fleet-db-audit-schema-meta" aria-live="polite"></span>
+              </div>
+              <div class="overflow-auto pb-2" id="fleet-db-audit-schema-inner" aria-live="polite">
+                <p class="small text-body-secondary mb-0 placeholder-wave"><span class="placeholder col-5"></span></p>
+              </div>
+            </div>
+          </section>
+        </div><!-- /schema -->
+
+        <!-- ═══════════════════════════════════════════════════════
              MODE: HISTORY
              ═══════════════════════════════════════════════════════ -->
         <div id="fleet-db-audit-history" class="d-none">
@@ -886,6 +907,21 @@
               <div class="modal-footer">
                 <button type="button" class="btn btn-secondary" data-bs-dismiss="modal">Cancel</button>
                 <button type="button" class="btn btn-primary" id="fleet-db-enroll-submit">Enroll</button>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <!-- ─── Subject findings modal ─────────────────────────── -->
+        <div class="modal fade" id="fleet-db-audit-subject-modal" tabindex="-1" aria-labelledby="fleet-db-audit-subject-title" aria-hidden="true">
+          <div class="modal-dialog modal-lg modal-dialog-centered">
+            <div class="modal-content">
+              <div class="modal-header">
+                <h5 class="modal-title fleet-mono small" id="fleet-db-audit-subject-title">Subject findings</h5>
+                <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
+              </div>
+              <div class="modal-body small" id="fleet-db-audit-subject-body">
+                <p class="text-body-secondary">No data.</p>
               </div>
             </div>
           </div>
