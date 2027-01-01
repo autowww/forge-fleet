@@ -338,7 +338,8 @@
     var ref = $("fleet-console-refresh-btn");
     if (ref) ref.addEventListener("click", function () { refresh(true); });
     wireSearch();
-    refresh(false);
+    render();       /* show skeleton / initial pane immediately before API calls return */
+    refresh(false); /* async — fills in data when ready */
     pollTimer = window.setInterval(function () { refresh(false); }, 10000);
   }
 

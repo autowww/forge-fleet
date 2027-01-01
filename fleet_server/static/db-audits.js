@@ -158,7 +158,9 @@
     /* mark tiles as having real data */
     [covEl, p0El, tgtEl].forEach(function (e) { if (e) e.dataset.live = "1"; });
 
-    var bp   = (run && run.coverage_bp != null)   ? run.coverage_bp   : (overview && overview.coverage_bp != null ? overview.coverage_bp : null);
+    /* run is a _run_public object: {id, state, summary:{coverage_bp,...}, created, ...} */
+    var summary = (run && run.summary) ? run.summary : {};
+    var bp   = (summary.coverage_bp != null) ? summary.coverage_bp : null;
     var p0c  = overview ? (overview.p0 || 0)      : 0;
     var p1c  = overview ? (overview.p1 || 0)      : 0;
     var tgtc = overview ? (overview.targets || 0) : 0;
@@ -182,9 +184,9 @@
 
     updateNavBadge(p0c, p1c);
 
-    /* run badge */
+    /* run badge — run is _run_public: {id, state, ...} */
     var rb = el("fleet-db-audit-run-badge");
-    if (rb && run) {
+    if (rb && run && run.state) {
       rb.textContent = run.state;
       rb.className   = "badge text-bg-" + ({
         done: "success", error: "danger", cancelled: "warning",
@@ -193,7 +195,7 @@
       rb.classList.remove("d-none");
       syncCancelBtn(run.state);
     }
-    _s.runningId = (run && (run.state === "running" || run.state === "pending")) ? run.id : null;
+    /* _s.runningId updated from refresh(), not here (avoids double-assignment) */
   }
 
   /* ─── Target map ────────────────────────────────────────────── */
@@ -283,7 +285,8 @@
     var map  = el("fleet-db-audit-peers");
     var sum  = el("fleet-db-audit-peers-summary");
     if (!sec || !map) return;
-    var peers = run && run.peer_coverage;
+    /* run is _run_public: peer coverage is in summary.peer_coverage */
+    var peers = run && run.summary && run.summary.peer_coverage;
     if (!peers || !Object.keys(peers).length) {
       sec.classList.add("d-none");
       return;
@@ -308,7 +311,8 @@
     var m = el("fleet-db-audit-run-meta");
     if (!m) return;
     if (!run) { m.textContent = ""; return; }
-    m.textContent = "run " + esc(run.id || "—") + " · " + fmtTs(run.started_at || run.created_at);
+    /* run is _run_public: {id, created, state, ...} */
+    m.textContent = "run " + esc(run.id || "—") + " · " + fmtTs(run.created || run.updated);
   }
 
   /* ─── Findings (filtered + paginated) ──────────────────────── */
@@ -379,16 +383,18 @@
       return;
     }
     if (cnt) cnt.textContent = runsList.length + " run" + (runsList.length !== 1 ? "s" : "");
+    /* runs are _run_public objects: summary.coverage_bp, summary.p0, summary.p1 etc. */
     tbody.innerHTML = runsList.map(function (r) {
+      var s = r.summary || {};
       var canCancel = r.state === "running" || r.state === "pending";
       return "<tr>"
         + "<td>" + stateChip(r.state) + "</td>"
-        + "<td class=\"fleet-mono small\">" + (r.coverage_bp != null ? r.coverage_bp + " bp" : "—") + "</td>"
-        + "<td class=\"text-danger\">"  + (r.p0 != null ? r.p0 : "—") + "</td>"
-        + "<td class=\"text-warning\">" + (r.p1 != null ? r.p1 : "—") + "</td>"
-        + "<td>" + (r.finding_count != null ? r.finding_count : "—") + "</td>"
-        + "<td class=\"small\">" + esc(fmtTs(r.started_at || r.created_at)) + "</td>"
-        + "<td class=\"small\">" + esc(fmtDur(r.started_at, r.finished_at)) + "</td>"
+        + "<td class=\"fleet-mono small\">" + (s.coverage_bp != null ? s.coverage_bp + " bp" : "—") + "</td>"
+        + "<td class=\"text-danger\">"  + (s.p0 != null ? s.p0 : "—") + "</td>"
+        + "<td class=\"text-warning\">" + (s.p1 != null ? s.p1 : "—") + "</td>"
+        + "<td>" + (s.finding_count != null ? s.finding_count : (s.findings != null ? s.findings : "—")) + "</td>"
+        + "<td class=\"small\">" + esc(fmtTs(r.created)) + "</td>"
+        + "<td class=\"small\">" + esc(fmtDur(r.created, r.updated)) + "</td>"
         + "<td>"
         + (canCancel
             ? '<button class="btn btn-xs btn-outline-danger btn-sm py-0 px-1" data-cancel-run="' + esc(r.id) + '">Cancel</button>'
@@ -635,16 +641,24 @@
       .then(function (d) {
         _s.overview = d;
         _s.targets  = d.targets_list || [];
+
+        /*
+         * d.latest_run is a _run_public object: {id, state, summary, created, ...}
+         * NOT a plain string ID. Extract it here for clarity.
+         */
+        var latestRun = (d.latest_run && typeof d.latest_run === "object") ? d.latest_run
+                      : null;
+
         /* Stage 1 — render overview + targets immediately */
-        renderMetrics(d, null);
+        renderMetrics(d, latestRun);
         renderMap(_s.targets, _s.results || []);
         renderPeers(null);
 
         /* Show/hide empty CTA */
         var emptyEl = el("fleet-db-audit-empty");
-        if (emptyEl) emptyEl.classList.toggle("d-none", !!d.latest_run);
+        if (emptyEl) emptyEl.classList.toggle("d-none", !!latestRun);
 
-        if (!d.latest_run) {
+        if (!latestRun || !latestRun.id) {
           setSpinner(false);
           renderIssues([]);
           renderFindings();
@@ -652,18 +666,23 @@
           return;
         }
 
-        /* Stage 2 — fetch run detail for results */
-        return apiFetch("/v1/admin/db-audits/runs/" + encodeURIComponent(d.latest_run))
-          .then(function (run) {
-            _s.run     = run;
-            _s.results = run.results || [];
-            _s.runningId = (run.state === "running" || run.state === "pending") ? run.id : null;
-            renderMetrics(d, run);
+        /* Stage 2 — fetch run detail for results + receipts */
+        return apiFetch("/v1/admin/db-audits/runs/" + encodeURIComponent(latestRun.id))
+          .then(function (detail) {
+            /*
+             * detail = {ok, run: _run_public, receipts: [...], results: [...]}
+             * detail.run is the canonical run object; detail.results has the check rows.
+             */
+            var runObj    = detail.run || latestRun;
+            _s.run        = detail;
+            _s.results    = detail.results || [];
+            _s.runningId  = (runObj.state === "running" || runObj.state === "pending") ? runObj.id : null;
+            renderMetrics(d, runObj);
             renderMap(_s.targets, _s.results);
             renderIssues(_s.results);
             renderFindings();
-            renderRunMeta(run);
-            renderPeers(run);
+            renderRunMeta(runObj);
+            renderPeers(runObj);
             setSpinner(false);
             /* poll while running */
             if (_s.runningId) {
