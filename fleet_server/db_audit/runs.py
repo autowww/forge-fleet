@@ -41,6 +41,90 @@ def _digest(payload: Any) -> str:
     return hashlib.sha256(raw).hexdigest()
 
 
+def _build_schema_summary(snapshot: dict[str, Any]) -> dict[str, Any]:
+    """Build compact table/column/FK schema summary for the UI flowchart & explorer."""
+    parents = snapshot.get("parents") or []
+    children = snapshot.get("children") or []
+    columns = snapshot.get("columns") or []
+    fks = snapshot.get("fks") or []
+
+    child_bytes: dict[tuple[str, str], int] = {}
+    child_counts: dict[tuple[str, str], int] = {}
+    for ch in children:
+        key = (ch.get("parent_schema", ""), ch.get("parent_table", ""))
+        child_bytes[key] = child_bytes.get(key, 0) + int(ch.get("bytes") or 0)
+        child_counts[key] = child_counts.get(key, 0) + 1
+
+    cols_by_table: dict[tuple[str, str], list[dict[str, str]]] = {}
+    for col in columns:
+        key = (col.get("schema", ""), col.get("table", ""))
+        cols_by_table.setdefault(key, []).append(
+            {"n": str(col.get("name") or ""), "t": str(col.get("type") or "")}
+        )
+
+    # Build table list with rolled-up bytes and per-table rule findings
+    tables: list[dict[str, Any]] = []
+    for p in parents:
+        key = (p.get("schema", ""), p.get("table", ""))
+        rolled = int(p.get("bytes") or 0) + child_bytes.get(key, 0)
+        live = int(p.get("live_estimate") or 0)
+        tcols = cols_by_table.get(key, [])
+        tfindings: list[dict[str, str]] = []
+        if not tcols:
+            tfindings.append({"rule": "CAT-001", "level": "P1", "reason": "No exported columns (missing shape)"})
+        text_clocks = [c["n"] for c in tcols if c["t"] == "text" and c["n"].endswith("_at")]
+        if text_clocks:
+            tfindings.append({
+                "rule": "CAT-004",
+                "level": "P3",
+                "reason": f"Text *_at columns: {', '.join(text_clocks[:5])}" + ("…" if len(text_clocks) > 5 else ""),
+            })
+        if live == 0 and rolled >= 10 * 1024 * 1024:
+            tfindings.append({"rule": "CAT-005", "level": "P3", "reason": "Zero live row estimate on table ≥ 10 MB"})
+        tables.append(
+            {
+                "schema": key[0],
+                "table": key[1],
+                "kind": str(p.get("kind") or "r"),
+                "bytes": rolled,
+                "live_estimate": live,
+                "partitions": child_counts.get(key, 0),
+                "cols": tcols,
+                "findings": tfindings,
+            }
+        )
+
+    tables.sort(key=lambda x: x["bytes"], reverse=True)
+    # Mark top-10 share contributors if CAT-006 triggered
+    obs = snapshot.get("observations") or {}
+    top10_bp = (obs.get("top10_share_bp") or {}).get("value")
+    if isinstance(top10_bp, (int, float)) and top10_bp >= 9000:
+        for t in tables[:10]:
+            t["findings"].append({"rule": "CAT-006", "level": "P3", "reason": f"Top-10 largest table ({top10_bp / 100:.1f}% cluster share)"})
+
+    # Deduplicate FK edges
+    seen_fk: set[tuple[str, str, str]] = set()
+    fk_edges: list[dict[str, str]] = []
+    for fk in fks:
+        frm = f"{fk.get('schema', '')}.{fk.get('table', '')}"
+        to = f"{fk.get('foreign_schema', '')}.{fk.get('foreign_table', '')}"
+        name = str(fk.get("name") or "")
+        sig = (frm, to, name)
+        if sig in seen_fk:
+            continue
+        seen_fk.add(sig)
+        fk_edges.append({"from": frm, "to": to, "name": name})
+
+    return {
+        "tables": tables,
+        "fks": fk_edges,
+        "total_bytes": sum(t["bytes"] for t in tables),
+        "table_count": len(tables),
+        "partition_count": sum(t["partitions"] for t in tables),
+        "fk_count": len(fk_edges),
+    }
+
+
 def collect_local_target(target: dict[str, Any], collector: CollectFn | None = None) -> dict[str, Any]:
     if target.get("adapter") != "pg16":
         return {
@@ -57,21 +141,14 @@ def collect_local_target(target: dict[str, Any], collector: CollectFn | None = N
         elif "timeout" in reason.lower():
             reason = "timeout"
         return {"status": "error", "reason": reason, "observations": {}}
-    # Include the top-20 tables by byte size so the UI can render a table-level explorer.
-    # Only schema, table, bytes, live_estimate are kept (no column/FK detail in receipt).
-    raw_parents = snapshot.get("parents") or []
-    parents_top20 = [
-        {"schema": p.get("schema", ""), "table": p.get("table", ""),
-         "bytes": int(p.get("bytes") or 0), "live_estimate": int(p.get("live_estimate") or 0)}
-        for p in sorted(raw_parents, key=lambda x: int(x.get("bytes") or 0), reverse=True)[:20]
-    ]
+    schema_summary = _build_schema_summary(snapshot) if snapshot.get("parents") is not None else None
     return {
         "status": "ok",
         "reason": "",
         "digest": snapshot.get("digest") or _digest(snapshot.get("observations") or {}),
         "observations": snapshot.get("observations") or {},
         "engine": snapshot.get("engine"),
-        "parents_top20": parents_top20,
+        "schema": schema_summary,
     }
 
 
@@ -111,6 +188,7 @@ def collect_local_receipts(
                     "reason": result.get("reason") or "",
                     "observations": result.get("observations") or {},
                     "target": public_target(target),
+                    **({"schema": result["schema"]} if result.get("schema") else {}),
                 },
             }
         )

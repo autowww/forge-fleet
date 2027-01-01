@@ -228,7 +228,7 @@
     return n + " B";
   }
 
-  /* Build the subject→results map and the receipt data map */
+  /* Build the subject→results map and attach receipt (with schema) per DB subject */
   function buildSubjectMap(results, receipts) {
     var bySubject = {};
     (results || []).forEach(function (r) {
@@ -236,11 +236,9 @@
       if (!bySubject[s]) bySubject[s] = { results: [], receipt: null };
       bySubject[s].results.push(r);
     });
-    /* attach receipt data (parents_top20) per DB subject */
     (receipts || []).forEach(function (rec) {
-      var tid  = rec.target_id;
-      var top20 = (rec.payload || {}).parents_top20;
-      if (top20 && tid) {
+      var tid = rec.target_id;
+      if (tid) {
         if (!bySubject[tid]) bySubject[tid] = { results: [], receipt: null };
         bySubject[tid].receipt = rec;
       }
@@ -248,15 +246,265 @@
     return bySubject;
   }
 
-  /* Render one rule-check flowchart inside the detail pane for a subject */
+  function tableRag(t) {
+    var f = t.findings || [];
+    if (!f.length) return "ok";
+    var hasCrit = f.some(function (x) { return x.level === "P0" || x.level === "P1"; });
+    return hasCrit ? "critical" : "finding";
+  }
+
+  /* Render ER / Table Relationship Flowchart for a DB's schema */
+  function renderTableFlowchart(schema) {
+    var tables = (schema && schema.tables) || [];
+    var fks    = (schema && schema.fks)    || [];
+    if (!tables.length) {
+      return '<p class="small text-body-secondary mb-2">No table schema in this run yet. Click <strong>Run cluster audit</strong> to collect tables, columns, and FK relationships.</p>';
+    }
+
+    var byKey = {};
+    tables.forEach(function (t) { byKey[t.schema + "." + t.table] = t; });
+
+    /* Pick tables to display in flowchart: all FK-connected tables (up to 32) + top tables by size */
+    var degree = {};
+    var fkFiltered = [];
+    fks.forEach(function (e) {
+      if (byKey[e.from] && byKey[e.to] && e.from !== e.to) {
+        degree[e.from] = (degree[e.from] || 0) + 1;
+        degree[e.to]   = (degree[e.to]   || 0) + 1;
+        fkFiltered.push(e);
+      }
+    });
+
+    var connectedKeys = Object.keys(degree).sort(function (a, b) {
+      return (degree[b] - degree[a]) || ((byKey[b].bytes || 0) - (byKey[a].bytes || 0));
+    });
+    var chosenKeys = connectedKeys.slice(0, 24);
+    /* If fewer than 12 connected tables, top up with largest tables */
+    if (chosenKeys.length < 12) {
+      tables.forEach(function (t) {
+        var k = t.schema + "." + t.table;
+        if (chosenKeys.length < 16 && chosenKeys.indexOf(k) < 0) chosenKeys.push(k);
+      });
+    }
+    var chosenSet = {};
+    chosenKeys.forEach(function (k) { chosenSet[k] = true; });
+
+    /* Topological-ish layering: referenced targets (parents) on top, referencing children below */
+    var inDeg = {}, outDeg = {};
+    chosenKeys.forEach(function (k) { inDeg[k] = 0; outDeg[k] = 0; });
+    var visibleEdges = fkFiltered.filter(function (e) { return chosenSet[e.from] && chosenSet[e.to]; });
+    visibleEdges.forEach(function (e) {
+      outDeg[e.from] = (outDeg[e.from] || 0) + 1;
+      inDeg[e.to]    = (inDeg[e.to]    || 0) + 1;
+    });
+
+    var tiers = [[], [], []]; /* 0: referenced masters, 1: bridge/hubs, 2: leaves/standalone */
+    chosenKeys.forEach(function (k) {
+      if (inDeg[k] > 0 && outDeg[k] === 0) tiers[0].push(k);
+      else if (inDeg[k] > 0 && outDeg[k] > 0) tiers[1].push(k);
+      else tiers[2].push(k);
+    });
+    var nonEmptyTiers = tiers.filter(function (t) { return t.length > 0; });
+
+    /* Layout constants — wrap each tier at max 6 per row */
+    var MAX_PER_ROW = 6, NODE_W = 164, NODE_H = 84, H_GAP = 18, V_GAP = 48, PAD = 16;
+    var positions = {};
+    var curY = PAD;
+    var maxW = 540;
+    nonEmptyTiers.forEach(function (tier) {
+      for (var start = 0; start < tier.length; start += MAX_PER_ROW) {
+        var row = tier.slice(start, start + MAX_PER_ROW);
+        var rowW = row.length * (NODE_W + H_GAP) - H_GAP + PAD * 2;
+        if (rowW > maxW) maxW = rowW;
+        row.forEach(function (k, idx) {
+          positions[k] = { x: PAD + idx * (NODE_W + H_GAP), y: curY };
+        });
+        curY += NODE_H + V_GAP;
+      }
+    });
+    var canvasH = Math.max(120, curY - V_GAP + PAD);
+
+    /* SVG bezier FK edges */
+    var svgPaths = visibleEdges.map(function (e) {
+      var fp = positions[e.from], tp = positions[e.to];
+      if (!fp || !tp) return "";
+      var x1 = fp.x + NODE_W / 2, y1 = fp.y + (fp.y > tp.y ? 0 : NODE_H);
+      var x2 = tp.x + NODE_W / 2, y2 = tp.y + (tp.y > fp.y ? 0 : NODE_H);
+      var midY = (y1 + y2) / 2;
+      return '<path d="M' + x1 + ',' + y1 + ' C' + x1 + ',' + midY + ' ' + x2 + ',' + midY + ' ' + x2 + ',' + y2 + '"'
+        + ' stroke="var(--bs-secondary-color)" stroke-opacity="0.55" stroke-width="1.4" fill="none"/>'
+        + '<circle cx="' + x2 + '" cy="' + y2 + '" r="3" fill="var(--bs-primary)"/>';
+    }).join("");
+
+    /* Table nodes */
+    var nodesHtml = chosenKeys.map(function (k) {
+      var t = byKey[k];
+      var pos = positions[k];
+      if (!t || !pos) return "";
+      var rag = tableRag(t);
+      var fCount = (t.findings || []).length;
+      var colCount = (t.cols || []).length;
+      var subParts = [fmtBytes(t.bytes), colCount + " cols"];
+      if (t.partitions) subParts.push(t.partitions + " parts");
+      var foot;
+      if (fCount) {
+        var worst = worstFindingLevel(t.findings);
+        foot = levelBadge(worst) + ' <span class="small ms-1">' + fCount + " finding" + (fCount !== 1 ? "s" : "") + "</span>";
+      } else {
+        foot = '<span class="fleet-db-status fleet-db-status--pass">ok</span>';
+      }
+      var schemaPrefix = t.schema !== "public" ? esc(t.schema) + "." : "";
+      return '<button type="button" class="fleet-db-schema-node fleet-db-schema-node--' + rag + '"'
+        + ' data-schema-table="' + esc(k) + '"'
+        + ' style="left:' + pos.x + 'px;top:' + pos.y + 'px;width:' + NODE_W + 'px;min-height:' + NODE_H + 'px"'
+        + ' title="' + esc(k) + ' — click for findings, columns & FKs">'
+        + '<div class="fleet-db-schema-node__label">' + schemaPrefix + esc(t.table) + "</div>"
+        + '<div class="fleet-db-schema-node__sub">' + esc(subParts.join(" · ")) + "</div>"
+        + '<div class="fleet-db-schema-node__foot">' + foot + "</div>"
+        + "</button>";
+    }).join("");
+
+    var caption = "Showing " + chosenKeys.length + " of " + tables.length + " tables"
+      + (visibleEdges.length ? " · " + visibleEdges.length + " FK relationships" : " · no FK constraints exported")
+      + " — click any table node for findings, columns & relationships.";
+
+    return '<div class="overflow-auto pb-2 border rounded p-2 bg-body-tertiary">'
+      + '<div class="fleet-db-schema-canvas" style="width:' + maxW + 'px;height:' + canvasH + 'px">'
+      + '<svg style="position:absolute;top:0;left:0;width:' + maxW + 'px;height:' + canvasH + 'px;pointer-events:none;overflow:visible" aria-hidden="true">'
+      + svgPaths + "</svg>"
+      + nodesHtml
+      + "</div></div>"
+      + '<div class="small text-body-secondary mt-1 mb-3">' + esc(caption) + "</div>";
+  }
+
+  /* Render kit-style searchable table list with byte bars & finding counters */
+  function renderTableExplorer(schema, filterQuery, filterMode) {
+    var tables = (schema && schema.tables) || [];
+    var fks    = (schema && schema.fks)    || [];
+    if (!tables.length) {
+      return '<p class="small text-body-secondary mb-0">No tables collected yet.</p>';
+    }
+    var fkCountByTable = {};
+    fks.forEach(function (e) {
+      fkCountByTable[e.from] = (fkCountByTable[e.from] || 0) + 1;
+      fkCountByTable[e.to]   = (fkCountByTable[e.to]   || 0) + 1;
+    });
+
+    var q = (filterQuery || "").trim().toLowerCase();
+    var filtered = tables.filter(function (t) {
+      var k = t.schema + "." + t.table;
+      if (filterMode === "findings" && !(t.findings && t.findings.length)) return false;
+      if (filterMode === "parts"    && !t.partitions) return false;
+      if (filterMode === "fks"      && !fkCountByTable[k]) return false;
+      if (!q) return true;
+      if (k.toLowerCase().indexOf(q) >= 0) return true;
+      return (t.cols || []).some(function (c) { return (c.n || "").toLowerCase().indexOf(q) >= 0; });
+    });
+
+    var maxBytes = Math.max.apply(null, tables.map(function (t) { return t.bytes || 0; })) || 1;
+    var shown = filtered.slice(0, 60);
+    if (!shown.length) {
+      return '<p class="small text-body-secondary mb-0">No tables match the current filter.</p>';
+    }
+    var rows = shown.map(function (t) {
+      var k = t.schema + "." + t.table;
+      var pct = Math.max(2, Math.round(((t.bytes || 0) / maxBytes) * 100));
+      var schemaPrefix = t.schema !== "public" ? '<span class="text-body-secondary">' + esc(t.schema) + ".</span>" : "";
+      var fCount = (t.findings || []).length;
+      var badge = fCount
+        ? " " + levelBadge(worstFindingLevel(t.findings)) + ' <span class="small text-body-secondary">' + fCount + "</span>"
+        : "";
+      var fkCnt = fkCountByTable[k] || 0;
+      var meta = (t.cols || []).length + "c" + (t.partitions ? " · " + t.partitions + "p" : "") + (fkCnt ? " · " + fkCnt + " FK" : "");
+      return '<button type="button" class="fleet-db-table-row w-100 border-0 bg-transparent text-start px-1" data-schema-table="' + esc(k) + '" style="cursor:pointer">'
+        + '<div class="fleet-db-table-row__name">' + schemaPrefix + esc(t.table) + badge
+        + ' <span class="small text-body-secondary ms-1">' + esc(meta) + "</span></div>"
+        + '<div class="fleet-db-table-row__bar"><i style="width:' + pct + '%"></i></div>'
+        + '<div class="fleet-db-table-row__size">' + esc(fmtBytes(t.bytes)) + "</div>"
+        + "</button>";
+    }).join("");
+    var moreNote = filtered.length > shown.length
+      ? '<div class="small text-body-secondary mt-1">Showing ' + shown.length + " of " + filtered.length + " matching tables (narrow with search).</div>"
+      : "";
+    return "<div>" + rows + "</div>" + moreNote;
+  }
+
+  /* Open popup modal with table findings, columns, and FK relationships */
+  function openTableModal(subjectId, tableKey, schema) {
+    var tables = (schema && schema.tables) || [];
+    var fks    = (schema && schema.fks)    || [];
+    var t = tables.find(function (x) { return (x.schema + "." + x.table) === tableKey; });
+    var modalEl = el("fleet-db-audit-subject-modal");
+    var bodyEl  = el("fleet-db-audit-subject-body");
+    var titleEl = el("fleet-db-audit-subject-title");
+    if (!modalEl || !t) return;
+    if (titleEl) titleEl.textContent = subjectId + " · " + tableKey;
+
+    var outFks = fks.filter(function (e) { return e.from === tableKey; });
+    var inFks  = fks.filter(function (e) { return e.to   === tableKey; });
+
+    var html = '<div class="d-flex flex-wrap gap-3 small mb-3 pb-2 border-bottom">'
+      + '<span><strong>Size:</strong> ' + esc(fmtBytes(t.bytes)) + "</span>"
+      + '<span><strong>Est. rows:</strong> ' + esc(String(t.live_estimate || 0)) + "</span>"
+      + '<span><strong>Columns:</strong> ' + esc(String((t.cols || []).length)) + "</span>"
+      + (t.partitions ? '<span><strong>Partitions:</strong> ' + esc(String(t.partitions)) + "</span>" : "")
+      + "</div>";
+
+    /* Findings */
+    html += '<h6 class="small fw-semibold text-uppercase text-body-secondary mb-2">Findings (' + (t.findings || []).length + ")</h6>";
+    if (t.findings && t.findings.length) {
+      html += '<ul class="list-group list-group-flush mb-3 small">'
+        + t.findings.map(function (f) {
+            return '<li class="list-group-item px-0 py-1 d-flex align-items-center gap-2">'
+              + levelBadge(f.level) + '<code class="small">' + esc(f.rule) + "</code>"
+              + '<span>' + esc(f.reason) + "</span></li>";
+          }).join("")
+        + "</ul>";
+    } else {
+      html += '<p class="small text-body-secondary mb-3">No findings on this table.</p>';
+    }
+
+    /* Relationships */
+    if (outFks.length || inFks.length) {
+      html += '<h6 class="small fw-semibold text-uppercase text-body-secondary mb-2">Relationships (' + (outFks.length + inFks.length) + ")</h6>";
+      html += '<ul class="list-unstyled small mb-3">';
+      outFks.forEach(function (e) {
+        html += '<li><span class="badge text-bg-light border me-1">→ FK</span> <code>' + esc(e.to) + '</code> <span class="text-body-secondary">(' + esc(e.name) + ")</span></li>";
+      });
+      inFks.forEach(function (e) {
+        html += '<li><span class="badge text-bg-light border me-1">← ref</span> <code>' + esc(e.from) + '</code> <span class="text-body-secondary">(' + esc(e.name) + ")</span></li>";
+      });
+      html += "</ul>";
+    }
+
+    /* Columns */
+    html += '<h6 class="small fw-semibold text-uppercase text-body-secondary mb-2">Columns (' + (t.cols || []).length + ")</h6>";
+    if (t.cols && t.cols.length) {
+      html += '<div class="table-responsive" style="max-height:240px"><table class="table table-sm mb-0 small">'
+        + '<thead class="table-light"><tr><th>Column</th><th>Type</th></tr></thead><tbody>'
+        + t.cols.map(function (c) {
+            var isTextClock = c.t === "text" && c.n.endsWith("_at");
+            return '<tr' + (isTextClock ? ' class="table-warning"' : "") + '>'
+              + '<td class="fleet-mono">' + esc(c.n) + (isTextClock ? ' <span class="badge text-bg-warning">text *_at</span>' : "") + "</td>"
+              + '<td class="fleet-mono text-body-secondary">' + esc(c.t) + "</td></tr>";
+          }).join("")
+        + "</tbody></table></div>";
+    } else {
+      html += '<p class="small text-body-secondary mb-0">No columns exported.</p>';
+    }
+
+    if (bodyEl) bodyEl.innerHTML = html;
+    bootstrap.Modal.getOrCreateInstance(modalEl).show();
+  }
+
+  /* Render one rule-check grid inside the detail pane for a subject */
   function renderRuleCanvas(subjectResults) {
     var rules = subjectResults || [];
     if (!rules.length) {
       return '<p class="small text-body-secondary mb-0">No rule results recorded for this subject.</p>';
     }
-    /* layout: up to 4 nodes per row */
     var COLS  = Math.min(4, rules.length);
-    var NODE_W = 144, NODE_H = 78, H_GAP = 16, V_GAP = 36, PAD = 12;
+    var NODE_W = 144, NODE_H = 78, H_GAP = 16, V_GAP = 20, PAD = 8;
     var rows  = Math.ceil(rules.length / COLS);
     var canvasW = COLS * (NODE_W + H_GAP) - H_GAP + PAD * 2;
     var canvasH = rows * (NODE_H + V_GAP) - V_GAP + PAD * 2;
@@ -294,24 +542,6 @@
       + 'px;height:' + canvasH + 'px">' + nodes + "</div></div>";
   }
 
-  /* Render top-tables list from parents_top20 receipt data */
-  function renderTableList(parents) {
-    if (!parents || !parents.length) {
-      return '<p class="small text-body-secondary mb-0">Table-level data will appear here after the next cluster audit (coming in v0.3.319+).</p>';
-    }
-    var maxBytes = Math.max.apply(null, parents.map(function (p) { return p.bytes || 0; })) || 1;
-    var rows = parents.map(function (p) {
-      var pct  = Math.round(((p.bytes || 0) / maxBytes) * 100);
-      var schema = p.schema !== "public" ? '<span class="text-body-secondary">' + esc(p.schema) + ".</span>" : "";
-      return '<div class="fleet-db-table-row">'
-        + '<div class="fleet-db-table-row__name">' + schema + esc(p.table || "—") + "</div>"
-        + '<div class="fleet-db-table-row__bar"><i style="width:' + pct + '%"></i></div>'
-        + '<div class="fleet-db-table-row__size">' + esc(fmtBytes(p.bytes)) + "</div>"
-        + "</div>";
-    }).join("");
-    return '<div class="mb-0">' + rows + "</div>";
-  }
-
   /* Render the right-panel detail for a selected subject */
   function renderSubjectDetail(subjectId) {
     var detail  = el("fleet-db-audit-schema-detail");
@@ -320,17 +550,23 @@
     var entry   = map[subjectId] || { results: [], receipt: null };
     var results = entry.results;
     var receipt = entry.receipt;
-    var parents = receipt && (receipt.payload || {}).parents_top20;
-    var tgt     = receipt && (receipt.payload || {}).target || {};
+    var schema  = receipt && (receipt.payload || {}).schema;
+    var tgt     = (receipt && (receipt.payload || {}).target) || {};
+    var isDb    = !subjectId.startsWith("fleet.") && !subjectId.startsWith("node.") && !subjectId.startsWith("node:");
 
     /* header */
     var ragStr  = computeRAG(results);
     var ragDot  = '<span class="fleet-db-schema-subject__rag fleet-db-schema-subject__rag--' + ragStr + '"></span>';
-    var metaStr = [tgt.adapter, tgt.cluster, tgt.node].filter(Boolean).join(" · ");
-    var profileStr = (tgt.profiles || []).map(function(p) {
+    var metaParts = [tgt.adapter, tgt.cluster, tgt.node].filter(Boolean);
+    if (schema) {
+      metaParts.push(schema.table_count + " tables");
+      metaParts.push(fmtBytes(schema.total_bytes));
+      if (schema.fk_count) metaParts.push(schema.fk_count + " FKs");
+    }
+    var profileStr = (tgt.profiles || []).map(function (p) {
       return '<span class="badge text-bg-secondary me-1">' + esc(p) + "</span>";
     }).join("");
-    var findingsForSubject = results.filter(function(r) { return r.status === "FINDING"; });
+    var findingsForSubject = results.filter(function (r) { return r.status === "FINDING"; });
     var summaryStr = findingsForSubject.length
       ? levelBadge(worstFindingLevel(findingsForSubject)) + " " + findingsForSubject.length + " finding" + (findingsForSubject.length !== 1 ? "s" : "")
       : results.length ? statusChip("PASS") : statusChip("UNKNOWN");
@@ -338,23 +574,70 @@
     var html = '<div class="fleet-db-schema-db-head">'
       + ragDot
       + '<div class="fleet-db-schema-db-head__name">' + esc(subjectId) + "</div>"
-      + (metaStr ? '<div class="fleet-db-schema-db-head__meta">' + esc(metaStr) + "</div>" : "")
-      + (profileStr ? '<div>' + profileStr + "</div>" : "")
+      + (metaParts.length ? '<div class="fleet-db-schema-db-head__meta">' + esc(metaParts.join(" · ")) + "</div>" : "")
+      + (profileStr ? "<div>" + profileStr + "</div>" : "")
       + '<div class="ms-auto">' + summaryStr + "</div>"
       + "</div>";
 
-    /* rule flowchart */
-    html += '<h4 class="small fw-semibold text-body-secondary text-uppercase mb-2" style="letter-spacing:.05em;font-size:.7rem">Audit rule checks</h4>';
-    html += renderRuleCanvas(results);
-    html += '<div class="small text-body-secondary mt-1 mb-3">Click a rule node to see its detail.</div>';
+    /* For database subjects: show Table Relationship Flowchart + Searchable Table List first */
+    if (isDb) {
+      html += '<h4 class="small fw-semibold text-body-secondary text-uppercase mb-2" style="letter-spacing:.05em;font-size:.7rem">Table schema &amp; relationships flowchart</h4>';
+      html += renderTableFlowchart(schema);
 
-    /* table list */
-    html += '<h4 class="small fw-semibold text-body-secondary text-uppercase mb-2 mt-3" style="letter-spacing:.05em;font-size:.7rem">Where the bytes are</h4>';
-    html += renderTableList(parents);
+      html += '<div class="d-flex flex-wrap align-items-center gap-2 mt-3 mb-2">'
+        + '<h4 class="small fw-semibold text-body-secondary text-uppercase mb-0 me-auto" style="letter-spacing:.05em;font-size:.7rem">Tables' + (schema ? " (" + schema.table_count + ")" : "") + "</h4>"
+        + '<input type="search" class="form-control form-control-sm" id="fleet-db-schema-table-search" placeholder="Find table or column…" style="max-width:210px">'
+        + '<div class="btn-group btn-group-sm" id="fleet-db-schema-table-filter" role="group">'
+        + '<button type="button" class="btn btn-secondary active" data-tf="all">All</button>'
+        + '<button type="button" class="btn btn-outline-secondary" data-tf="findings">Findings</button>'
+        + '<button type="button" class="btn btn-outline-secondary" data-tf="parts">Partitioned</button>'
+        + '<button type="button" class="btn btn-outline-secondary" data-tf="fks">With FKs</button>'
+        + "</div></div>";
+      html += '<div id="fleet-db-schema-table-list">' + renderTableExplorer(schema, "", "all") + "</div>";
+    }
+
+    /* Audit rule checks */
+    html += '<h4 class="small fw-semibold text-body-secondary text-uppercase mb-2 mt-4" style="letter-spacing:.05em;font-size:.7rem">Audit rule checks</h4>';
+    html += renderRuleCanvas(results);
 
     detail.innerHTML = html;
 
-    /* wire rule-node clicks to subject modal */
+    /* Wire table node & table row clicks → table popup modal */
+    function bindTableClicks(root) {
+      root.querySelectorAll("[data-schema-table]").forEach(function (btn) {
+        btn.addEventListener("click", function () {
+          openTableModal(subjectId, btn.dataset.schemaTable, schema);
+        });
+      });
+    }
+    bindTableClicks(detail);
+
+    /* Wire table search & filter chips */
+    var searchInput = el("fleet-db-schema-table-search");
+    var filterBar   = el("fleet-db-schema-table-filter");
+    var listEl      = el("fleet-db-schema-table-list");
+    var curFilter   = "all";
+    function refreshTableList() {
+      if (!listEl) return;
+      listEl.innerHTML = renderTableExplorer(schema, searchInput ? searchInput.value : "", curFilter);
+      bindTableClicks(listEl);
+    }
+    if (searchInput) searchInput.addEventListener("input", refreshTableList);
+    if (filterBar) {
+      filterBar.querySelectorAll("[data-tf]").forEach(function (btn) {
+        btn.addEventListener("click", function () {
+          curFilter = btn.dataset.tf;
+          filterBar.querySelectorAll("[data-tf]").forEach(function (b) {
+            b.classList.toggle("active", b.dataset.tf === curFilter);
+            b.classList.toggle("btn-secondary", b.dataset.tf === curFilter);
+            b.classList.toggle("btn-outline-secondary", b.dataset.tf !== curFilter);
+          });
+          refreshTableList();
+        });
+      });
+    }
+
+    /* Wire rule-node clicks → rule detail modal */
     detail.querySelectorAll("[data-schema-rule-idx]").forEach(function (btn) {
       btn.addEventListener("click", function () {
         var idx = parseInt(btn.dataset.schemaRuleIdx, 10);
