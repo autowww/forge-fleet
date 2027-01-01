@@ -22,6 +22,7 @@ from forge_web_bridge.tenant_cdp import resolve_cdp_for_request, tenant_uses_sel
 from forge_web_bridge.guard import (
     REQUEST_ID_HEADER,
     InflightGate,
+    ProviderRateLimited,
     ProviderTimeout,
     QueueFull,
     env_flag,
@@ -289,6 +290,9 @@ def health() -> dict[str, Any]:
         "waiting": st.waiting,
         "max_queue": st.max_queue,
         "timeout_s": st.timeout_s,
+        "pacing_s": st.pacing_s,
+        "rl_wait_s": round(st.rl_wait_s),
+        "rl_retry_after_s": st.rl_retry_after_s,
     }
 
 
@@ -433,10 +437,25 @@ def chat_completions(
         )
     except QueueFull as exc:
         raise HTTPException(status_code=429, detail=str(exc), headers={**headers, "Retry-After": "5"})
+    except ProviderRateLimited as exc:
+        raise HTTPException(
+            status_code=429,
+            detail=str(exc),
+            headers={**headers, "Retry-After": str(exc.retry_after_s)},
+        )
     except ProviderTimeout as exc:
         raise HTTPException(status_code=504, detail=str(exc), headers=headers)
     except HTTPException as exc:
         exc.headers = {**(exc.headers or {}), **headers}
+        # When the provider itself returns 429 (ChatGPT usage/pacing limit), record
+        # the block window so subsequent queued requests do not immediately re-hit it.
+        if exc.status_code == 429:
+            raw_ra = (exc.headers or {}).get("Retry-After")
+            try:
+                retry_after = int(raw_ra) if raw_ra else 3600
+            except (TypeError, ValueError):
+                retry_after = 3600
+            _gate.mark_rate_limited(retry_after)
         raise
     if body.stream:
         return StreamingResponse(
