@@ -10,8 +10,13 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 - Read-only **Database audits** admin tab and `/v1/admin/db-audits` API: pinned 69-rule catalog, cluster inventory, pg16 catalog collector, findings, and sanitized export.
 
+### Security
+
+- The Caddy installers no longer add the Fleet bearer to proxied requests. They replaced whatever the client sent, so anonymous callers acted as the Fleet admin. Clients must send their own bearer. Re-run the installer on each host; upgrading the package does not rewrite the Caddyfile.
+
 ### Fixed
 
+- The request guard now reads the client address from `X-Forwarded-For` behind a local proxy. It compared `host:port` with a network range, so every public caller shared one rate limit and one lockout.
 - FAEP `/v1/fleet-apps/*` routes now require **admin** scope in the request guard.
 
 ## [0.3.145] - 2026-10-22

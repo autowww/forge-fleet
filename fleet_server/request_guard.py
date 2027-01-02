@@ -93,11 +93,25 @@ def trusted_proxy_peer(client: str) -> bool:
     return False
 
 
+def _peer_host(peer: str) -> str:
+    """Address part of `host:port`; a bare IPv4 or IPv6 address is returned unchanged."""
+    try:
+        return str(ipaddress.ip_address(peer))
+    except ValueError:
+        return peer.rsplit(":", 1)[0].strip("[]")
+
+
 def client_source(headers: Any, peer: str) -> str:
+    if not peer:
+        return "unknown"
+    host = _peer_host(peer)
     xff = str(headers.get("X-Forwarded-For") or "").strip()
-    if xff and trusted_proxy_peer(peer):
-        return xff.split(",")[0].strip()
-    return peer.split(":")[0] if peer else "unknown"
+    if xff and trusted_proxy_peer(host):
+        try:
+            return str(ipaddress.ip_address(xff.split(",")[0].strip()))
+        except ValueError:
+            return host
+    return host
 
 
 def _bucket_key(source: str, route_class: str) -> str:

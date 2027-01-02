@@ -8,6 +8,8 @@ from pathlib import Path
 
 import pytest
 
+from fleet_server import request_guard
+
 ROOT = Path(__file__).resolve().parents[1]
 FLEET = "fleet-token-must-not-appear"
 
@@ -41,6 +43,23 @@ def test_unified_config_never_carries_fleet_token(layout: str) -> None:
 
 def test_simple_config_sets_no_authorization(tmp_path: Path) -> None:
     assert "Authorization" not in _simple(tmp_path)
+
+
+@pytest.mark.parametrize(
+    ("peer", "forwarded", "expected"),
+    [
+        # The server always passes host:port.
+        ("127.0.0.1:40112", "203.0.113.9, 127.0.0.1", "203.0.113.9"),
+        ("::1:40112", "2001:db8::1", "2001:db8::1"),
+        ("127.0.0.1", "203.0.113.9", "203.0.113.9"),
+        ("192.168.50.10:40112", "203.0.113.9", "192.168.50.10"),
+        ("127.0.0.1:40112", "not-an-address", "127.0.0.1"),
+        ("127.0.0.1:40112", "", "127.0.0.1"),
+        ("", "", "unknown"),
+    ],
+)
+def test_client_source_honours_forwarded_address_from_proxy(peer: str, forwarded: str, expected: str) -> None:
+    assert request_guard.client_source({"X-Forwarded-For": forwarded}, peer) == expected
 
 
 def test_client_address_is_taken_only_from_local_tunnel(tmp_path: Path) -> None:
