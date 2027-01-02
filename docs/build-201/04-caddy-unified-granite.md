@@ -70,7 +70,7 @@ Cross-check: same host with the **LLM** bearer on `/v1/health` often returns **4
 3. **`handle /admin*`** (when `FLEET_CADDY_ADMIN_LOOPBACK_ONLY=1`, default) — **403** for non-loopback `remote_ip`. Cloudflare Tunnel traffic arrives from loopback, so Fleet's own admin login protects the page on a public hostname.
 4. **Catch-all** → Fleet (`/v1/admin`, `/v1/jobs`, app-gateways, …).
 
-Caddy never adds a Fleet token. Earlier versions did, which replaced whatever the client sent and made anonymous requests act as the Fleet admin. Anonymous callers now get **401** on `/v1/*`, except the minimal `/v1/health` reply and routes with their own login, such as Market Studio.
+Caddy never adds a Fleet token. Earlier versions did, which replaced whatever the client sent and made anonymous requests act as the Fleet admin. Anonymous callers now get **401** (or **404** on paths the request guard does not list) on `/v1/*`, except the minimal `/v1/health` reply and routes with their own login, such as Market Studio.
 
 **Client address:** requests from the local tunnel pass Cloudflare's `CF-Connecting-IP` to Fleet as `X-Forwarded-For`, so rate limits and lockouts apply per client. The header is ignored from any other peer.
 
@@ -98,10 +98,10 @@ curl -sS -o /dev/null -w 'LLM models=%{http_code}\n' -H "Authorization: Bearer <
 curl -sS -o /dev/null -w 'Fleet health=%{http_code}\n' -H "Authorization: Bearer <FLEET_BEARER_TOKEN>" "$BASE/v1/health"
 ```
 
-Without a token, `/v1/health` returns a minimal **200** and every other Fleet `/v1/*` path returns **401**:
+Without a token, `/v1/health` returns a minimal **200** and other Fleet `/v1/*` paths return **401** or **404**, never **200**:
 
 ```bash
-curl -sS -o /dev/null -w 'anonymous version=%{http_code}\n' "$BASE/v1/version"
+curl -sS -o /dev/null -w 'anonymous cluster=%{http_code}\n' "$BASE/v1/cluster"
 ```
 
 ## Cloudflare edge cache (orchestrator node)
