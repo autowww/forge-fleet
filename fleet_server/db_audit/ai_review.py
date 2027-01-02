@@ -95,8 +95,8 @@ def _api_key(data_dir: Path) -> tuple[str, str]:
 
 def models() -> dict[str, str]:
     return {
-        "gpt": (os.environ.get("FORGE_DB_AUDIT_GPT_MODEL") or "granite-chatgpt-primary").strip(),
-        "gemini": (os.environ.get("FORGE_DB_AUDIT_GEMINI_MODEL") or "granite-gemini-primary").strip(),
+        "gpt": (os.environ.get("FORGE_DB_AUDIT_GPT_MODEL") or "chatgpt-6-sol-medium").strip(),
+        "gemini": (os.environ.get("FORGE_DB_AUDIT_GEMINI_MODEL") or "gemini-pro").strip(),
     }
 
 
