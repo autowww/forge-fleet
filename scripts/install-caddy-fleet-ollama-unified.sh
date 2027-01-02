@@ -13,8 +13,9 @@
 #
 # Usage:
 #   ./scripts/install-caddy-fleet-ollama-unified.sh
-#   LAYOUT=user FLEET_BEARER_TOKEN='f' LLM_BEARER_TOKEN='l' ./scripts/install-caddy-fleet-ollama-unified.sh --non-interactive
-#   LAYOUT=system FLEET_BEARER_TOKEN='secret' sudo -E ./scripts/install-caddy-fleet-ollama-unified.sh --non-interactive
+#   LAYOUT=user LLM_BEARER_TOKEN='l' ./scripts/install-caddy-fleet-ollama-unified.sh --non-interactive
+#   LAYOUT=system sudo -E ./scripts/install-caddy-fleet-ollama-unified.sh --non-interactive
+#   ./scripts/install-caddy-fleet-ollama-unified.sh --print-config   # stdout only; changes nothing
 #
 # Env (optional):
 #   FLEET_UPSTREAM_HOST (default 127.0.0.1)
@@ -24,7 +25,7 @@
 #   OLLAMA_UPSTREAM_REINJECT_BEARER — when 1, forward LLM bearer to upstream after edge check
 #     (required for forge-gateway; raw Ollama uses strip via default)
 #   CADDY_PUBLIC_PORT    (default 18767 user / 18766 system)
-#   FLEET_BEARER_TOKEN   — injected upstream to Fleet (clients need not send it)
+#   (FLEET_BEARER_TOKEN is not used: clients send their own credentials and Fleet checks them)
 #   LLM_BEARER_TOKEN     — optional; when set, clients must send this Bearer on Ollama routes;
 #                          differs from Fleet token; stripped before proxy to Ollama
 #   CADDY_SITE_ADDRESS   — optional site block label instead of :PORT (e.g. granite.forgedc.net
@@ -40,11 +41,13 @@ SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 REPO_ROOT="$(cd "$SCRIPT_DIR/.." && pwd)"
 
 INTERACTIVE=1
-LAYOUT=""
+PRINT_CONFIG=0
+LAYOUT="${LAYOUT:-}"
 
 while [[ $# -gt 0 ]]; do
   case "$1" in
     --non-interactive|-n) INTERACTIVE=0; shift ;;
+    --print-config) PRINT_CONFIG=1; INTERACTIVE=0; shift ;;
     --layout)
       LAYOUT="${2:-}"
       shift 2
@@ -105,30 +108,29 @@ merge_caddy_site_address_from_env_file() {
 }
 
 _emit_fleet_upstream() {
-  # stdout: indented reverse_proxy stanza (tabs); args: fleet_host fleet_port esc_f fleet_bearer
-  local fh="$1" fp="$2" esc="$3" fb="$4"
-  if [[ -n "${fb// }" ]]; then
-    printf '		reverse_proxy %s:%s {\n' "$fh" "$fp"
-    printf '			header_up Authorization "Bearer %s"\n' "$esc"
-    printf '		}\n'
-  else
-    printf '		reverse_proxy %s:%s\n' "$fh" "$fp"
-  fi
+  # stdout: indented reverse_proxy stanza (tabs); args: fleet_host fleet_port
+  # Fleet checks credentials itself. Never set Authorization here: header_up replaces the
+  # client's own header, which would turn every caller into the Fleet admin.
+  printf '		reverse_proxy %s:%s {\n' "$1" "$2"
+  printf '			trusted_proxies 127.0.0.0/8 ::1/128\n'
+  printf '		}\n'
 }
 
-_emit_fleet_upstream_no_inject() {
-  # stdout: reverse_proxy without Authorization injection (client must send bearer)
-  local fh="$1" fp="$2"
-  printf '		reverse_proxy %s:%s\n' "$fh" "$fp"
+_emit_client_address() {
+  # Fleet's rate limits and lockouts are per client, so it needs the real address.
+  # Cloudflare's header is honoured only from the local tunnel, never from LAN peers.
+  printf '	@via_tunnel {\n'
+  printf '		remote_ip 127.0.0.0/8 ::1/128\n'
+  printf '		header CF-Connecting-IP *\n'
+  printf '	}\n'
+  printf '	request_header @via_tunnel X-Forwarded-For {http.request.header.CF-Connecting-IP}\n'
 }
 
 write_unified_caddyfile() {
-  local out="$1" public_port="$2" fleet_host="$3" fleet_port="$4" ollama_host="$5" ollama_port="$6" fleet_bearer="$7" llm_bearer="$8" site_address="${9:-}"
-  local esc_f esc_l
+  local out="$1" public_port="$2" fleet_host="$3" fleet_port="$4" ollama_host="$5" ollama_port="$6" llm_bearer="$7" site_address="${8:-}"
+  local esc_l
   local admin_loopback="${FLEET_CADDY_ADMIN_LOOPBACK_ONLY:-1}"
   local admin_allow_cidrs="${FLEET_CADDY_ADMIN_ALLOW_CIDRS:-}"
-  local admin_client_bearer="${FLEET_CADDY_ADMIN_API_CLIENT_BEARER:-1}"
-  esc_f="$(escape_caddy_dq "$fleet_bearer")"
   esc_l="$(escape_caddy_dq "$llm_bearer")"
   {
     printf '%s\n' '{' '	admin off' '}' ''
@@ -138,13 +140,14 @@ write_unified_caddyfile() {
       printf ':%s {\n' "${public_port}"
     fi
     printf '	encode gzip\n'
+    _emit_client_address
     printf '\n'
     printf '	# Forge Fleet — health/version before Ollama (prefix handles; must precede LLM bearer gate)\n'
     printf '	handle /v1/health* {\n'
-    _emit_fleet_upstream "$fleet_host" "$fleet_port" "$esc_f" "$fleet_bearer"
+    _emit_fleet_upstream "$fleet_host" "$fleet_port"
     printf '	}\n'
     printf '	handle /v1/version* {\n'
-    _emit_fleet_upstream "$fleet_host" "$fleet_port" "$esc_f" "$fleet_bearer"
+    _emit_fleet_upstream "$fleet_host" "$fleet_port"
     printf '	}\n'
     printf '\n'
     printf '	# forge-gateway (or Ollama) — OpenAI /v1 + control-plane /v1/llm + /api\n'
@@ -190,25 +193,13 @@ write_unified_caddyfile() {
         printf '		@not_local_admin not remote_ip 127.0.0.1 ::1\n'
       fi
       printf '		respond @not_local_admin "Forbidden" 403\n'
-      _emit_fleet_upstream "$fleet_host" "$fleet_port" "$esc_f" "$fleet_bearer"
+      _emit_fleet_upstream "$fleet_host" "$fleet_port"
       printf '	}\n'
       printf '\n'
     fi
-    if [[ "$admin_client_bearer" == "1" ]]; then
-      printf '	# Fleet admin JSON API — client bearer required (no Caddy injection)\n'
-      printf '	handle /v1/admin/* {\n'
-      _emit_fleet_upstream_no_inject "$fleet_host" "$fleet_port"
-      printf '	}\n'
-      printf '\n'
-    fi
-    printf '	# Market Studio gateway — preserve client user bearer/cookie (no Fleet bearer injection)\n'
-    printf '	handle /v1/app-gateways/market-studio* {\n'
-    _emit_fleet_upstream_no_inject "$fleet_host" "$fleet_port"
-    printf '	}\n'
-    printf '\n'
     printf '	# Forge Fleet — remaining routes (/v1/jobs, app-gateways, …)\n'
     printf '	handle {\n'
-    _emit_fleet_upstream "$fleet_host" "$fleet_port" "$esc_f" "$fleet_bearer"
+    _emit_fleet_upstream "$fleet_host" "$fleet_port"
     printf '	}\n'
     printf '}\n'
   } >"$out"
@@ -306,28 +297,6 @@ upsert_env_line() {
   printf '%s=%s\n' "$key" "$val" >>"$file"
 }
 
-read_bearer() {
-  local env_file="${1:-}"
-  local hint=""
-  [[ -n "${FLEET_BEARER_TOKEN// }" ]] && hint="${hint:+$hint; }env has FLEET_BEARER_TOKEN"
-  if [[ -n "$env_file" && -f "$env_file" ]] && grep -qE '^[[:space:]]*FLEET_BEARER_TOKEN=[^[:space:]]+' "$env_file" 2>/dev/null; then
-    hint="${hint:+$hint; }$env_file saves a token"
-  fi
-  log ""
-  log "FLEET_BEARER_TOKEN — Caddy injects this to the Fleet upstream (leave empty for no injection)."
-  [[ -n "$hint" ]] && log "  ($hint — leave input empty to keep env/file value)"
-  log "  Enter new token, or press Enter to keep:"
-  read -rs token || true
-  log ""
-  if [[ -n "${token// }" ]]; then
-    FLEET_BEARER_TOKEN="$token"
-  elif [[ -n "${FLEET_BEARER_TOKEN:-}" ]]; then
-    :
-  elif [[ -n "$env_file" && -f "$env_file" ]]; then
-    FLEET_BEARER_TOKEN="$(grep -E '^[[:space:]]*FLEET_BEARER_TOKEN=' "$env_file" | head -1 | sed 's/^[^=]*=//')"
-  fi
-}
-
 read_llm_bearer() {
   local env_file="${1:-}"
   local hint=""
@@ -405,7 +374,6 @@ OLLAMA_UPSTREAM_HOST="${OLLAMA_UPSTREAM_HOST:-127.0.0.1}"
 OLLAMA_UPSTREAM_PORT="${OLLAMA_UPSTREAM_PORT:-11434}"
 FLEET_UPSTREAM_PORT="${FLEET_UPSTREAM_PORT:-}"
 CADDY_PUBLIC_PORT="${CADDY_PUBLIC_PORT:-}"
-FLEET_BEARER_TOKEN="${FLEET_BEARER_TOKEN:-}"
 LLM_BEARER_TOKEN="${LLM_BEARER_TOKEN:-}"
 CADDY_SITE_ADDRESS="${CADDY_SITE_ADDRESS:-}"
 
@@ -416,6 +384,20 @@ else
 fi
 
 LAYOUT="${LAYOUT:?}"
+
+if [[ "$PRINT_CONFIG" -eq 1 ]]; then
+  if [[ "$LAYOUT" == "system" ]]; then
+    : "${FLEET_UPSTREAM_PORT:=18765}" "${CADDY_PUBLIC_PORT:=18766}"
+  else
+    : "${FLEET_UPSTREAM_PORT:=18766}" "${CADDY_PUBLIC_PORT:=18767}"
+  fi
+  preview="$(mktemp)"
+  trap 'rm -f "$preview"' EXIT
+  write_unified_caddyfile "$preview" "$CADDY_PUBLIC_PORT" "$FLEET_UPSTREAM_HOST" "$FLEET_UPSTREAM_PORT" \
+    "$OLLAMA_UPSTREAM_HOST" "$OLLAMA_UPSTREAM_PORT" "$LLM_BEARER_TOKEN" "$CADDY_SITE_ADDRESS"
+  cat "$preview"
+  exit 0
+fi
 
 case "$LAYOUT" in
   user)
@@ -434,8 +416,6 @@ case "$LAYOUT" in
       prompt_site_address_optional
       log ""
       log "--- Bearers (hidden input) ---"
-      read_bearer "$ENV_FILE"
-      [[ -n "${FLEET_BEARER_TOKEN:-}" ]] && upsert_env_line FLEET_BEARER_TOKEN "$FLEET_BEARER_TOKEN" "$ENV_FILE"
       read_llm_bearer "$ENV_FILE"
       [[ -n "${LLM_BEARER_TOKEN:-}" ]] && upsert_env_line LLM_BEARER_TOKEN "$LLM_BEARER_TOKEN" "$ENV_FILE"
       [[ -n "${CADDY_SITE_ADDRESS// }" ]] && upsert_env_line CADDY_SITE_ADDRESS "$CADDY_SITE_ADDRESS" "$ENV_FILE"
@@ -452,7 +432,7 @@ case "$LAYOUT" in
     mkdir -p "$CFG_DIR"
     backup_file "$CADDYFILE"
     write_unified_caddyfile "$CADDYFILE" "$CADDY_PUBLIC_PORT" "$FLEET_UPSTREAM_HOST" "$FLEET_UPSTREAM_PORT" \
-      "$OLLAMA_UPSTREAM_HOST" "$OLLAMA_UPSTREAM_PORT" "$FLEET_BEARER_TOKEN" "$LLM_BEARER_TOKEN" "${CADDY_SITE_ADDRESS:-}"
+      "$OLLAMA_UPSTREAM_HOST" "$OLLAMA_UPSTREAM_PORT" "$LLM_BEARER_TOKEN" "${CADDY_SITE_ADDRESS:-}"
     chmod 0600 "$CADDYFILE"
 
     if ! caddy validate --config "$CADDYFILE" 2>&1; then
@@ -470,7 +450,7 @@ case "$LAYOUT" in
     fi
     log "  → Ollama  ${OLLAMA_UPSTREAM_HOST}:${OLLAMA_UPSTREAM_PORT}  (paths: /v1/chat/completions, /v1/models, /api/*, …)"
     log "             LLM edge bearer: $( [[ -n "${LLM_BEARER_TOKEN// }" ]] && echo required || echo off )"
-    log "  → Fleet   ${FLEET_UPSTREAM_HOST}:${FLEET_UPSTREAM_PORT}  (inject bearer: $( [[ -n "${FLEET_BEARER_TOKEN// }" ]] && echo yes || echo no ))"
+    log "  → Fleet   ${FLEET_UPSTREAM_HOST}:${FLEET_UPSTREAM_PORT}  (clients send their own bearer)"
     log "Boot without login: loginctl enable-linger $USER"
     ;;
 
@@ -487,8 +467,6 @@ case "$LAYOUT" in
       prompt_ports_system
       log ""
       log "--- Bearers (hidden input) ---"
-      read_bearer "/etc/forge-fleet/caddy.env"
-      [[ -n "${FLEET_BEARER_TOKEN:-}" ]] && upsert_env_line FLEET_BEARER_TOKEN "$FLEET_BEARER_TOKEN" "/etc/forge-fleet/caddy.env"
       read_llm_bearer "/etc/forge-fleet/caddy.env"
       [[ -n "${LLM_BEARER_TOKEN:-}" ]] && upsert_env_line LLM_BEARER_TOKEN "$LLM_BEARER_TOKEN" "/etc/forge-fleet/caddy.env"
     else
@@ -504,7 +482,7 @@ case "$LAYOUT" in
     install -d -m0755 /etc/forge-fleet
     backup_file "$CADDYFILE"
     write_unified_caddyfile "$CADDYFILE" "$CADDY_PUBLIC_PORT" "$FLEET_UPSTREAM_HOST" "$FLEET_UPSTREAM_PORT" \
-      "$OLLAMA_UPSTREAM_HOST" "$OLLAMA_UPSTREAM_PORT" "$FLEET_BEARER_TOKEN" "$LLM_BEARER_TOKEN" "${CADDY_SITE_ADDRESS:-}"
+      "$OLLAMA_UPSTREAM_HOST" "$OLLAMA_UPSTREAM_PORT" "$LLM_BEARER_TOKEN" "${CADDY_SITE_ADDRESS:-}"
     if id -u caddy &>/dev/null; then
       chown root:caddy "$CADDYFILE"
       chmod 0640 "$CADDYFILE"
@@ -522,7 +500,7 @@ case "$LAYOUT" in
       log "Unified listener: http://0.0.0.0:${CADDY_PUBLIC_PORT}/"
     fi
     log "  → Ollama  ${OLLAMA_UPSTREAM_HOST}:${OLLAMA_UPSTREAM_PORT}  (LLM edge bearer: $( [[ -n "${LLM_BEARER_TOKEN// }" ]] && echo required || echo off ))"
-    log "  → Fleet   ${FLEET_UPSTREAM_HOST}:${FLEET_UPSTREAM_PORT}  (inject bearer: $( [[ -n "${FLEET_BEARER_TOKEN// }" ]] && echo yes || echo no ))"
+    log "  → Fleet   ${FLEET_UPSTREAM_HOST}:${FLEET_UPSTREAM_PORT}  (clients send their own bearer)"
     ;;
 
   *) die "LAYOUT must be user or system (got $LAYOUT)" ;;

@@ -49,7 +49,7 @@ fallback_ascii: |
 
 - **`FLEET_BEARER_TOKEN`** protects **`/v1/*`** JSON when the server listens beyond loopback (unless **no token** is configured — development only). **`FLEET_ENFORCE_BEARER`** forces bearer checks even on loopback.
 - **Admin HTML** (`/admin/`) is served **without** bearer by design; on public hosts use unified Caddy **loopback-only** `/admin*` and view remote Fleet via the **Remote** tab on a trusted local Fleet instance.
-- **`/v1/admin/*`** on public hosts should use **client bearer** at the edge (installer default: no Caddy bearer injection on `/v1/admin/*`).
+- **`/v1/admin/*`** on public hosts needs a **client bearer**, like the rest of `/v1/*`: Caddy never adds a Fleet token.
 - **Workspace-worker** endpoints use **`X-Workspace-Worker-Token`**, not the admin bearer.
 - **Request guard** (`FLEET_GUARD_MODE=observe|enforce`) rate-limits by route class per client address per minute: **read 300** (Fleet JSON), **proxy 1200** (product UI under `/v1/app-gateways/<id>/…`), **mutate 120**, **heavy 6**, **public 60**. It blocks repeat auth failures, supports siege mode, and audits to **`security_events`**. Scoped inbound tokens live in **`etc/inbound-tokens.json`** (`land-fleet token issue`).
 - **fleet-deployer** uses dedicated initiator scopes (`deploy:read`, `deploy:plan`, `deploy:execute`, `deploy:confirm`, `deploy:admin`). The Fleet admin bearer does **not** imply those scopes. Deployer mutations with only the admin bearer return **403** `deployer_scope_required` and do not quarantine the admin bearer. Token issue/revoke stays an admin-bearer operation. See [fleet-deployer](../operate/fleet-deployer.md).

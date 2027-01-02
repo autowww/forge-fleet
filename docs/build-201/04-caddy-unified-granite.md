@@ -34,7 +34,6 @@ Cross-check: same host with the **LLM** bearer on `/v1/health` often returns **4
    ```bash
    cd /path/to/forge-fleet
    LAYOUT=user \
-   FLEET_BEARER_TOKEN='<FLEET_BEARER_TOKEN>' \
    LLM_BEARER_TOKEN='<LLM_BEARER_TOKEN>' \
    bash ./scripts/install-caddy-fleet-ollama-unified.sh --non-interactive
    ```
@@ -46,7 +45,6 @@ Cross-check: same host with the **LLM** bearer on `/v1/health` often returns **4
    ```bash
    CADDY_SITE_ADDRESS=<FLEET_PUBLIC_HOSTNAME> \
    LAYOUT=user \
-   FLEET_BEARER_TOKEN='<FLEET_BEARER_TOKEN>' \
    LLM_BEARER_TOKEN='<LLM_BEARER_TOKEN>' \
    bash ./scripts/install-caddy-fleet-ollama-unified.sh --non-interactive
    ```
@@ -63,17 +61,20 @@ Cross-check: same host with the **LLM** bearer on `/v1/health` often returns **4
 
 4. **Cloudflare Tunnel** to a local port (for example `http://127.0.0.1:18767`) only forwards bytes; **unified Caddy on that port** must still route `/v1/health` to Fleet before the LLM bearer gate. After changing the Caddyfile, run **`systemctl --user restart forge-fleet-caddy.service`** (user layout) or restart the system Caddy unit. Point the tunnel **Public Hostname** at that loopback URL in the Cloudflare Zero Trust dashboard — Fleet does not create tunnels via API.
 
-5. **Bearer alignment:** the token inlined in the Caddyfile for Fleet `header_up Authorization` must match **`FLEET_BEARER_TOKEN`** on the **forge-fleet** process (`~/.config/forge-fleet/forge-fleet.env` or your unit). If they differ, `/v1/health` can return **401** with **`application/json`** from Fleet (certificator still reports it as a Fleet bearer problem).
+5. **Bearer:** the Caddyfile holds no Fleet token. Clients send `Authorization: Bearer`, and it must match **`FLEET_BEARER_TOKEN`** on the **forge-fleet** process (`~/.config/forge-fleet/forge-fleet.env` or your unit). Keep **`FLEET_ENFORCE_BEARER=1`** there: Caddy connects from loopback, which Fleet would otherwise treat as trusted.
 
 ## Routing order (generated)
 
-1. **`handle /v1/health*`**, **`handle /v1/version*`** → Fleet upstream (bearer injected when `FLEET_BEARER_TOKEN` is set in the installer).
-2. **Ollama paths** — `/v1/chat/completions*`, `/v1/completions*`, `/v1/models*`, `/v1/embeddings*`, `/api/*` — optional `LLM_BEARER_TOKEN` check at the edge; `Authorization` stripped before proxy to Ollama.
-3. **`handle /admin*`** (when `FLEET_CADDY_ADMIN_LOOPBACK_ONLY=1`, default) — **403** for non-loopback `remote_ip`; localhost/SSH tunnel only; bearer injected upstream.
-4. **`handle /v1/admin/*`** (when `FLEET_CADDY_ADMIN_API_CLIENT_BEARER=1`, default) — Fleet upstream **without** bearer injection; client must send `Authorization: Bearer`.
-5. **Catch-all** → Fleet (`/v1/jobs`, app-gateways, …) with bearer injection unchanged for workers and certificator.
+1. **`handle /v1/health*`**, **`handle /v1/version*`** → Fleet upstream.
+2. **Ollama paths** — `/v1/chat/completions*`, `/v1/completions*`, `/v1/models*`, `/v1/embeddings*`, `/v1/llm/*`, `/api/*` — optional `LLM_BEARER_TOKEN` check at the edge; `Authorization` stripped before proxy to Ollama unless `OLLAMA_UPSTREAM_REINJECT_BEARER=1`.
+3. **`handle /admin*`** (when `FLEET_CADDY_ADMIN_LOOPBACK_ONLY=1`, default) — **403** for non-loopback `remote_ip`. Cloudflare Tunnel traffic arrives from loopback, so Fleet's own admin login protects the page on a public hostname.
+4. **Catch-all** → Fleet (`/v1/admin`, `/v1/jobs`, app-gateways, …).
 
-Disable admin hardening: `FLEET_CADDY_ADMIN_LOOPBACK_ONLY=0` and/or `FLEET_CADDY_ADMIN_API_CLIENT_BEARER=0` before re-running the unified installer.
+Caddy never adds a Fleet token. Earlier versions did, which replaced whatever the client sent and made anonymous requests act as the Fleet admin. Anonymous callers now get **401** on `/v1/*`, except the minimal `/v1/health` reply and routes with their own login, such as Market Studio.
+
+**Client address:** requests from the local tunnel pass Cloudflare's `CF-Connecting-IP` to Fleet as `X-Forwarded-For`, so rate limits and lockouts apply per client. The header is ignored from any other peer.
+
+Preview the file without changing anything: `./scripts/install-caddy-fleet-ollama-unified.sh --print-config`. To turn off the `/admin*` address check, set `FLEET_CADDY_ADMIN_LOOPBACK_ONLY=0`.
 
 ## Admin lock verification (public host)
 
@@ -85,7 +86,7 @@ curl -sS -o /dev/null -w 'admin snapshot with bearer=%{http_code}\n' \
   -H "Authorization: Bearer $FORGE_FLEET_BEARER_TOKEN" "$BASE/v1/admin/snapshot"
 ```
 
-Expect **403** / **401** / **200** respectively after deploy. View the remote host from a laptop via local Fleet **`/admin/` → Connect…** or **Remote scope** (`PUT /v1/remote-peers/<id>` with base URL + bearer).
+Expect **302** to the login page through a tunnel (**403** from another LAN host), then **401** and **200**. View the remote host from a laptop via local Fleet **`/admin/` → Connect…** or **Remote scope** (`PUT /v1/remote-peers/<id>` with base URL + bearer).
 
 ## Quick verification (after deploy)
 
@@ -97,7 +98,11 @@ curl -sS -o /dev/null -w 'LLM models=%{http_code}\n' -H "Authorization: Bearer <
 curl -sS -o /dev/null -w 'Fleet health=%{http_code}\n' -H "Authorization: Bearer <FLEET_BEARER_TOKEN>" "$BASE/v1/health"
 ```
 
-Expected when Caddy injects Fleet bearer upstream: Fleet health may return **200** even if the client sends no `Authorization` header, depending on your Fleet settings; if you require a client bearer at the edge, keep `FORGE_FLEET_BEARER_TOKEN` in certificators aligned with **`FLEET_BEARER_TOKEN`** on the Fleet host.
+Without a token, `/v1/health` returns a minimal **200** and every other Fleet `/v1/*` path returns **401**:
+
+```bash
+curl -sS -o /dev/null -w 'anonymous version=%{http_code}\n' "$BASE/v1/version"
+```
 
 ## Cloudflare edge cache (orchestrator node)
 

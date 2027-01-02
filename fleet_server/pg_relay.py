@@ -113,8 +113,7 @@ def secret_matches(data_dir: Path, presented: str) -> bool:
 
 
 def presented_secret(headers: Any) -> str:
-    # Public Granite Caddy injects the Fleet bearer into Authorization, so the
-    # relay secret travels in X-Forge-Pg-Relay on the Cloudflare path.
+    # X-Forge-Pg-Relay wins because an edge proxy may rewrite Authorization.
     relay = str(headers.get("X-Forge-Pg-Relay") or headers.get("x-forge-pg-relay") or "").strip()
     if relay:
         return relay

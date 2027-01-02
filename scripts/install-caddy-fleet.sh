@@ -70,21 +70,22 @@ upsert_env_line() {
   chmod 0600 "$file"
 }
 
-# Escape for use inside a Caddyfile double-quoted string (header_up value).
-escape_caddy_dq() {
-  printf '%s' "$1" | sed -e 's/\\/\\\\/g' -e 's/"/\\"/g'
-}
-
 write_caddyfile_proxy() {
-  local out="$1" public_port="$2" upstream_host="$3" upstream_port="$4" bearer="$5"
-  local esc
-  esc="$(escape_caddy_dq "$bearer")"
+  # Fleet checks credentials itself. Never set Authorization here: header_up replaces the
+  # client's own header, which would turn every caller into the Fleet admin.
+  # Cloudflare's client address is honoured only from a local tunnel, never from LAN peers.
+  local out="$1" public_port="$2" upstream_host="$3" upstream_port="$4"
   {
     printf '%s\n' '{' '	admin off' '}' ''
     printf ':%s {\n' "${public_port}"
     printf '	encode gzip\n'
+    printf '	@via_tunnel {\n'
+    printf '		remote_ip 127.0.0.0/8 ::1/128\n'
+    printf '		header CF-Connecting-IP *\n'
+    printf '	}\n'
+    printf '	request_header @via_tunnel X-Forwarded-For {http.request.header.CF-Connecting-IP}\n'
     printf '	reverse_proxy %s:%s {\n' "${upstream_host}" "${upstream_port}"
-    printf '		header_up Authorization "Bearer %s"\n' "${esc}"
+    printf '		trusted_proxies 127.0.0.0/8 ::1/128\n'
     printf '	}\n}\n'
   } >"$out"
 }
@@ -110,7 +111,7 @@ ensure_caddy() {
 }
 
 write_user_unit_and_caddyfile() {
-  local upstream_host="$1" upstream_port="$2" public_port="$3" bearer="$4"
+  local upstream_host="$1" upstream_port="$2" public_port="$3"
   local cfg_dir="${XDG_CONFIG_HOME:-$HOME/.config}/forge-fleet"
   local unit_dir="${XDG_CONFIG_HOME:-$HOME/.config}/systemd/user"
   local env_file="$cfg_dir/forge-fleet.env"
@@ -119,7 +120,7 @@ write_user_unit_and_caddyfile() {
 
   mkdir -p "$cfg_dir" "$unit_dir"
 
-  write_caddyfile_proxy "$caddyfile" "$public_port" "$upstream_host" "$upstream_port" "$bearer"
+  write_caddyfile_proxy "$caddyfile" "$public_port" "$upstream_host" "$upstream_port"
   chmod 0600 "$caddyfile"
 
   cat >"$unit_file" <<EOF
@@ -148,9 +149,8 @@ write_system_caddyfile() {
   local public_port="$1"
   local upstream_host="${2:-127.0.0.1}"
   local upstream_port="${3:-18765}"
-  local bearer="$4"
   install -d -m0755 /etc/forge-fleet
-  write_caddyfile_proxy "/etc/forge-fleet/Caddyfile" "$public_port" "$upstream_host" "$upstream_port" "$bearer"
+  write_caddyfile_proxy "/etc/forge-fleet/Caddyfile" "$public_port" "$upstream_host" "$upstream_port"
   if id -u caddy &>/dev/null; then
     chown root:caddy /etc/forge-fleet/Caddyfile
     chmod 0640 /etc/forge-fleet/Caddyfile
@@ -200,7 +200,7 @@ read_bearer() {
     hint="${hint:+$hint; }$env_file saves a token"
   fi
   echo ""
-  echo "FLEET_BEARER_TOKEN — Caddy injects this to the Fleet upstream (required for this install)."
+  echo "FLEET_BEARER_TOKEN — the token Fleet requires from clients (required for this install)."
   [[ -n "$hint" ]] && echo "  ($hint — leave input empty to keep env/file value)"
   echo "  Enter new token, or press Enter to keep:"
   read -rs token || true
@@ -296,7 +296,7 @@ case "$LAYOUT" in
     [[ "$CADDY_PUBLIC_PORT" != "$FLEET_UPSTREAM_PORT" ]] || die "Caddy port must differ from Fleet port"
 
     ensure_caddy
-    write_user_unit_and_caddyfile "$FLEET_UPSTREAM_HOST" "$FLEET_UPSTREAM_PORT" "$CADDY_PUBLIC_PORT" "$FLEET_BEARER_TOKEN"
+    write_user_unit_and_caddyfile "$FLEET_UPSTREAM_HOST" "$FLEET_UPSTREAM_PORT" "$CADDY_PUBLIC_PORT"
     run_user_systemd
 
     echo ""
@@ -335,7 +335,7 @@ case "$LAYOUT" in
 
     ensure_caddy
     install -d -m0755 /etc/forge-fleet
-    write_system_caddyfile "$CADDY_PUBLIC_PORT" "$FLEET_UPSTREAM_HOST" "$FLEET_UPSTREAM_PORT" "$FLEET_BEARER_TOKEN"
+    write_system_caddyfile "$CADDY_PUBLIC_PORT" "$FLEET_UPSTREAM_HOST" "$FLEET_UPSTREAM_PORT"
     command -v caddy >/dev/null || die "caddy not on PATH"
     caddy validate --config /etc/forge-fleet/Caddyfile || die "caddy validate failed — check /etc/forge-fleet/Caddyfile"
     run_system_systemd

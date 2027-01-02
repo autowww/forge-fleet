@@ -11,7 +11,7 @@ Deploy and migrate Forge Market Studio on Granite **without SSH file operations*
 
 ## Market Studio sign-in
 
-Browser and desktop sign-in finish on `https://granite.forgedc.net/_forge_auth/finish`. Fleet redeems the `login.forgedc.net` ticket and asks Market to issue that user’s API token. The Market gateway forwards a user token to Market. Fleet-authenticated job calls still receive the injected machine bearer. Gateway registration and edge-cache updates stay Fleet-bearer only.
+Browser and desktop sign-in finish on `https://granite.forgedc.net/_forge_auth/finish`. Fleet redeems the `login.forgedc.net` ticket and asks Market to issue that user’s API token. The Market gateway forwards a user token to Market. Job calls must send the Fleet bearer themselves; Caddy does not add it. Gateway registration and edge-cache updates stay Fleet-bearer only.
 
 After **forge-fleet v0.3.269+**, regenerate unified Caddy so `https://granite.forgedc.net/v1/app-gateways/market-studio/*` is proxied **without** injecting the Fleet admin bearer (otherwise every browser call appears as the machine operator). The unified installer is **not** only under `/usr/lib/forge-fleet` until a deb that ships `scripts/install-caddy-fleet-ollama-unified.sh` is installed; on Granite use the git checkout (default **`/home/administrator/forge-fleet`**, or **`edge.forge_fleet_checkout`** in operator UI settings). Run as the Fleet Linux user (**`administrator`**), not root from `/usr/lib/forge-fleet`:
 

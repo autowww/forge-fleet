@@ -1,6 +1,6 @@
 # Example Caddy config for Forge Fleet (HTTP, all interfaces).
-# install-caddy-fleet.sh writes the real file with the bearer token inlined (no {$ENV}),
-# so older Ubuntu `caddy` builds work without `caddy run --environ`.
+# install-caddy-fleet.sh writes the real file. It holds no Fleet token: clients send their
+# own bearer and Fleet checks it.
 #
 # Upstream: Fleet on 127.0.0.1:18765 (loopback-only; see docs/CADDY-SYSTEMD.md).
 
@@ -10,7 +10,12 @@
 
 :18766 {
 	encode gzip
+	@via_tunnel {
+		remote_ip 127.0.0.0/8 ::1/128
+		header CF-Connecting-IP *
+	}
+	request_header @via_tunnel X-Forwarded-For {http.request.header.CF-Connecting-IP}
 	reverse_proxy 127.0.0.1:18765 {
-		header_up Authorization "Bearer REPLACE_AT_INSTALL_TIME"
+		trusted_proxies 127.0.0.0/8 ::1/128
 	}
 }
